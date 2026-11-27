@@ -706,6 +706,7 @@ function badgesHTML(c) {
   if (c.damage) h += `<span class="b-dmg">−${c.damage}</span>`;
   if (c.token) h += `<span class="b-tok">TOKEN</span>`;
   if (c.commander) h += `<span class="b-cmd" title="Commander">♛</span>`;
+  if (c.summoning_sick) h += `<span class="b-sick">Zz</span>`;
   return h;
 }
 
@@ -718,7 +719,7 @@ function cardEl(key, c) {
     d.onmouseenter = (e) => { const cc = d._card; if (cc && !isBack(cc)) showPreview(cc, e, actionHint(key), d); };
     d.onmousemove = movePreview;
     d.onmouseleave = hidePreview;
-    d.onclick = () => clickCard(key);
+    d.onclick = (e) => { e.stopPropagation(); clickCard(d.dataset.stack && mine.refs.has(d.dataset.stack) ? d.dataset.stack : key, d); };
     els.set(key, d);
   }
   d._card = c;
@@ -730,8 +731,6 @@ function cardEl(key, c) {
   d.classList.toggle("blocking", !!c.blocking);
   d.classList.toggle("sick", !!c.summoning_sick);
   d.classList.toggle("phased", !!c.phased_out);
-  d.classList.toggle("selectable", !replay.on && mine.refs.has(key));
-  d.classList.toggle("chosen", mine.chosen.has(key));
   return d;
 }
 
@@ -746,7 +745,7 @@ function showPreview(c, e, hint, owner) {
   const extra = [];
   if (c.counters) extra.push("Counters: " + Object.entries(c.counters).map(([k, v]) => counterLabel(k, v)).join(", "));
   if (c.damage) extra.push(`Damage marked: ${c.damage}`);
-  if (c.summoning_sick) extra.push("Just arrived: can't attack or tap this turn.");
+  if (c.summoning_sick) extra.push("Zz Summoning sick: it came under its controller's control this turn, so it can't attack or use {T} abilities yet.");
   if (c.tapped) extra.push("Tapped (used this turn).");
   if (c.attacking) extra.push("Attacking.");
   if (c.blocking) extra.push("Blocking.");
@@ -837,16 +836,20 @@ function renderMidline(s) {
     d.classList.toggle("past", i < idx);
     if (d.dataset.ph === "first_strike_damage") d.classList.toggle("hidden", i !== idx);
   }
-  // short step names when the full ones don't fit beside the turn marker
+  fitMidline();
+  const active = s.players.find((p) => p.id === s.active_player);
+  const up = active && seatEls.get(active.id)?.pos === "top";
+  if (!s.turn || !active) setHTML($("#turnmark"), `<span class="who">${s.game_over ? "Game over" : "The game is starting"}</span>`);
+  else setHTML($("#turnmark"), `<span class="tn">TURN</span>${s.turn}<span class="arrow" style="color:${pidColor(s.active_player)}">${up ? "▲" : "▼"}</span><span class="who">${esc(active.is_you ? "Your" : active.name + "'s")} turn</span>`);
+}
+
+/** Short step names when the full ones don't fit beside the turn marker (and the quick buttons). */
+function fitMidline() {
   const track = $("#phasetrack");
   const mid = $("#midline");
   track.classList.remove("compact"); mid.classList.remove("tight");
   if (track.scrollWidth > track.clientWidth + 1) track.classList.add("compact");
   if (track.scrollWidth > track.clientWidth + 1) mid.classList.add("tight");
-  const active = s.players.find((p) => p.id === s.active_player);
-  const up = active && seatEls.get(active.id)?.pos === "top";
-  if (!s.turn || !active) setHTML($("#turnmark"), `<span class="who">${s.game_over ? "Game over" : "The game is starting"}</span>`);
-  else setHTML($("#turnmark"), `<span class="tn">TURN</span>${s.turn}<span class="arrow" style="color:${pidColor(s.active_player)}">${up ? "▲" : "▼"}</span><span class="who">${esc(active.is_you ? "Your" : active.name + "'s")} turn</span>`);
 }
 
 /** Where each player sits: the watched player at the bottom, opponents across the table. */
@@ -872,7 +875,7 @@ function buildSeat(pid) {
   d.innerHTML = `
     <div class="a-front rowc"><span class="zonetag">Creatures</span></div>
     <div class="a-back rowc"><div class="lands"></div><div class="others"></div><span class="zonetag">Lands &amp; permanents</span></div>
-    <div class="a-hand"><div class="hand-cards"></div><span class="handcount"></span></div>
+    <div class="a-hand"><div class="hand-cards"></div><span class="handcount"></span><button class="btn small handbtn hidden" title="Read the whole hand: every card at once, large, with its full text">⤢</button></div>
     <div class="a-cmd"><div class="cmd-cards"></div><div class="cmdinfo"></div></div>
     <div class="a-plate"><div class="plate"><div class="life">–</div><div class="pinfo"><div class="pname"></div><div class="pmeta"></div><div class="pstats"></div><div class="effects peffects"></div></div><div class="status hidden"></div><div class="speech"></div></div></div>
     <div class="a-piles"><div class="pile gy emptyp" title="Graveyard (click to look through it)"><span class="plabel"><small>Graveyard</small><b>0</b></span></div><div class="pile lib" title="Library"><div class="cardback stackfx"></div><span class="plabel"><small>Library</small><b>0</b></span></div></div>
@@ -882,11 +885,15 @@ function buildSeat(pid) {
     front: $(".a-front", d), lands: $(".lands", d), others: $(".others", d), hand: $(".hand-cards", d), handcount: $(".handcount", d),
     cmd: $(".cmd-cards", d), cmdinfo: $(".cmdinfo", d), plate: $(".plate", d), life: $(".life", d), pname: $(".pname", d), pmeta: $(".pmeta", d),
     pstats: $(".pstats", d), status: $(".status", d), speech: $(".speech", d), gy: $(".pile.gy", d), lib: $(".pile.lib", d), ex: $(".pile.ex", d),
-    handArea: $(".a-hand", d),
+    handArea: $(".a-hand", d), handbtn: $(".handbtn", d),
   };
+  rec.handbtn.onclick = (e) => { e.stopPropagation(); if (handView.pid === pid) closeHandView(); else openHandView(pid); };
   rec.gy.onclick = () => { const p = S.shown?.players.find((x) => x.id === pid); if (p) openPile(`${p.name}'s graveyard`, p.graveyard || [], rec.gy); };
   rec.ex.onclick = () => { const p = S.shown?.players.find((x) => x.id === pid); if (p) openPile(`${p.name}'s exile`, p.exile || [], rec.ex); };
   rec.lib.onclick = () => { const p = S.shown?.players.find((x) => x.id === pid); if (p?.library_top) openPile(`Top of ${p.name}'s library`, [p.library_top], rec.lib); };
+  // a player can be picked (as a target, or the player to attack) by clicking their nameplate
+  rec.plate.onclick = () => clickCard(pid, rec.plate);
+  rec.plate.onmouseenter = (e) => { const h = actionHint(pid); if (h) { rec.plate.title = h; } else rec.plate.removeAttribute("title"); void e; };
   seatEls.set(pid, rec);
   return rec;
 }
@@ -960,6 +967,16 @@ function squeeze(container, cards, avail, sz, maxOverlap = 0.62) {
   // from their left edge; a whole battlefield row shrinks about its middle
   if (!container.classList.contains("rowc")) container.style.width = cards.length ? Math.max(0, Math.round(after * scale)) + "px" : "";
   container.style.transformOrigin = container.classList.contains("rowc") ? "center center" : "left center";
+}
+
+/** Fits a hand into its row, beside whatever shares the row (count, buttons). */
+function squeezeHand(rec) {
+  const hc = [...rec.hand.children];
+  const hsz = { cw: parseFloat(rec.root.style.getPropertyValue("--hcw")), ch: parseFloat(rec.root.style.getPropertyValue("--hch")) };
+  if (rec.hand.classList.contains("fanned")) { fan(rec.hand, hc, hsz); return; }
+  const cs = getComputedStyle(rec.handArea);
+  const beside = [...rec.handArea.children].filter((x) => x !== rec.hand && x.offsetWidth).reduce((a, x) => a + x.offsetWidth + 12, 0);
+  squeeze(rec.hand, hc, rec.handArea.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - Math.max(90, beside), hsz);
 }
 
 /** Card backs of a hidden hand, each peeking out a little from under the one before. */
@@ -1077,6 +1094,11 @@ function renderBoard(s, opts = {}) {
     rec.root.style.setProperty("--hcw", Math.round(sz.cw * hs) + "px");
     rec.root.style.setProperty("--hch", Math.round(sz.ch * hs) + "px");
     setText(rec.handcount, p.hand_count ? `${p.hand_count} in hand` : "no cards in hand");
+    // a hand we can see: its count is a button that lays the whole hand out to read
+    const readable = !!(p.hand && p.hand.length);
+    rec.handbtn.classList.toggle("hidden", !readable);
+    rec.handcount.classList.toggle("hidden", readable);
+    if (readable) setText(rec.handbtn, `${p.hand_count} in hand ⤢`);
 
     // command zone: commanders as cards, effects and emblems as little tags
     const cz = p.command_zone || [];
@@ -1150,16 +1172,15 @@ function renderBoard(s, opts = {}) {
       squeeze(rec.lands, lc, lAvail, sz, 0.76);
       squeeze(rec.others, oc, crowded ? backW - lAvail : backW, sz);
     }
-    const hc = [...rec.hand.children];
-    const hsz = { cw: parseFloat(rec.root.style.getPropertyValue("--hcw")), ch: parseFloat(rec.root.style.getPropertyValue("--hch")) };
-    if (rec.hand.classList.contains("fanned")) fan(rec.hand, hc, hsz);
-    else { const cs = getComputedStyle(rec.handArea); squeeze(rec.hand, hc, rec.handArea.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 90, hsz); }
+    squeezeHand(rec);
   }
 
   // 6. the rest travel from where they were
   if (opts.animate) flip(before, prev, s, zoneRects);
   renderMidline(s);
   updateGameOver();
+  refreshSelectable();
+  if (handView.pid) renderHandView();
   drawArrows(s);
   clearTimeout(renderBoard.t1); clearTimeout(renderBoard.t2);
   renderBoard.t1 = setTimeout(() => drawArrows(S.shown), 380);
@@ -1312,6 +1333,8 @@ function renderStack(s, used, onBattlefield) {
   const box = $("#stack");
   const zone = $("#stackzone");
   zone.classList.toggle("empty", !s.stack.length);
+  // a card stands for a stack item only while it is on the stack
+  for (const e of els.values()) if (e.dataset.stack) delete e.dataset.stack;
   const inPlay = new Set(onBattlefield.keys());
   for (const p of s.players) for (const z of ["graveyard", "command_zone", "hand", "exile"]) for (const c of p[z] || []) inPlay.add(c.id);
   const items = s.stack.map((si, i) => {
@@ -1689,8 +1712,8 @@ document.addEventListener("keydown", (e) => {
  * The open decision of the seat this browser plays. refs: card id → the actions clicking that card can take
  * ([{label, run}]); chosen: picked option ids in a multi-choice.
  */
-let mine = { id: null, refs: new Map(), chosen: new Set(), last: null };
-const freshMine = (id) => ({ id, refs: new Map(), chosen: new Set(), last: mine.last });
+let mine = { id: null, refs: new Map(), chosen: new Set(), chosenRefs: new Set(), quick: [], last: null };
+const freshMine = (id) => ({ id, refs: new Map(), chosen: new Set(), chosenRefs: new Set(), quick: [], last: mine.last });
 
 const KIND_GROUPS = [
   ["play_land", "Play a land"],
@@ -1772,39 +1795,156 @@ function updateJump() {
 }
 window.addEventListener("scroll", () => updateJump(), { passive: true });
 
-function refreshSelectable() {
-  for (const [k, e] of els) { e.classList.toggle("selectable", !replay.on && mine.refs.has(k)); e.classList.toggle("chosen", mine.chosen.has(k)); }
+/** The things on the table a decision's option stands for: a card, a player's nameplate, or a spell on the stack. */
+function refNodes(ref) {
+  if (!ref) return [];
+  if (/^p\d+$/.test(ref)) { const r = seatEls.get(ref); return r ? [r.plate] : []; }
+  if (/^s\d+$/.test(ref)) return [...els.values()].filter((e) => e.dataset.stack === ref);
+  const e = els.get(ref);
+  return e ? [e] : [];
 }
 
-/** Clicking a highlighted card on the table: do its one action, or point at the choices when it has several. */
-function clickCard(key) {
+/** Glows what can be clicked for the open decision, and marks what has been picked. */
+function refreshSelectable() {
+  const sel = new Set(), cho = new Set();
+  if (!replay.on) for (const k of mine.refs.keys()) for (const n of refNodes(k)) sel.add(n);
+  for (const k of mine.chosenRefs) for (const n of refNodes(k)) cho.add(n);
+  for (const n of document.querySelectorAll(".card.selectable, .card.chosen, .plate.selectable, .plate.chosen")) {
+    if (!sel.has(n)) n.classList.remove("selectable");
+    if (!cho.has(n)) n.classList.remove("chosen");
+  }
+  for (const n of sel) n.classList.add("selectable");
+  for (const n of cho) n.classList.add("chosen");
+  renderQuickbar();
+  if (handView.pid) renderHandView();
+}
+
+/** Clicking a highlighted card (or nameplate, or spell on the stack): do its one action, or offer a small menu of
+ *  its actions right beside it when it has several. */
+function clickCard(key, node) {
   if (replay.on) return;
   const acts = mine.refs.get(key);
   if (!acts || !acts.length) return;
-  if (acts.length === 1) { acts[0].run(); return; }
-  const btns = acts.map((a) => a.btn).filter(Boolean);
-  btns[0]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  for (const b of btns) { b.classList.remove("pulse"); void b.offsetWidth; b.classList.add("pulse"); }
+  hidePreview();
+  if (acts.length === 1) { closeCardMenu(); if (!acts[0].disabled) acts[0].run(); return; }
+  openCardMenu(acts, node || refNodes(key)[0]);
+}
+
+/** A short menu of what a card can do, opened beside the card. */
+function openCardMenu(acts, anchor) {
+  const m = $("#cardmenu");
+  m.replaceChildren(el("div", "cm-title", "Choose an action"));
+  for (const a of acts) {
+    const b = el("button", "optbtn", esc(shortAction(a.label)));
+    b.disabled = !!a.disabled;
+    if (a.disabled) b.title = "This didn't work a moment ago (cancelled, or its cost or targets couldn't be paid or chosen).";
+    b.onclick = () => { closeCardMenu(); a.run(); };
+    m.append(b);
+  }
+  const cancel = el("button", "btn small", "Cancel");
+  cancel.onclick = closeCardMenu;
+  m.append(cancel);
+  m.classList.remove("hidden");
+  const r = (anchor || document.body).getBoundingClientRect();
+  const w = m.offsetWidth, h = m.offsetHeight, pad = 8;
+  let left = r.right + 8;
+  if (left + w > innerWidth - pad) left = r.left - w - 8;
+  left = Math.max(pad, Math.min(left, innerWidth - w - pad));
+  const top = Math.max(pad, Math.min(r.top + r.height / 2 - h / 2, innerHeight - h - pad));
+  m.style.left = left + "px"; m.style.top = top + "px";
+}
+function closeCardMenu() { $("#cardmenu")?.classList.add("hidden"); }
+document.addEventListener("mousedown", (e) => { const m = $("#cardmenu"); if (m && !m.contains(e.target) && !e.target.closest(".card, .plate")) closeCardMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCardMenu(); });
+
+/** "Activate Mind Stone (c12): {1}, {T}, Sacrifice: Draw a card." → "{1}, {T}, Sacrifice: Draw a card." (the card is known). */
+function shortAction(label) {
+  const t = plain(label);
+  const m = t.match(/^Activate [^:]+:\s*(.+)$/);
+  return m ? m[1] : t;
 }
 
 /** The line shown under a card's preview saying what clicking it does. */
 function actionHint(key) {
   const acts = !replay.on && mine.refs.get(key);
   if (!acts || !acts.length) return "";
-  if (acts.length === 1) return "Click: " + plain(acts[0].label);
-  return `Click to choose: ${acts.length} options in the panel`;
+  if (acts.length === 1) return acts[0].disabled ? "Didn't work a moment ago: " + plain(acts[0].label) : "Click: " + plain(acts[0].label);
+  return `Click to choose between ${acts.length} actions`;
 }
 
+/** Quick buttons on the strip across the middle of the table: the open decision's main answers (pass, confirm,
+ *  declare…), so they are at hand without going to the side panel. */
+function renderQuickbar() {
+  const bar = $("#quickbar");
+  const show = !replay.on && mine.quick.length && !mine.sending;
+  const sig = show ? mine.id + ":" + mine.quick.map((q) => q.label + (q.enabled ? q.enabled() : true)).join("|") : "";
+  if (bar.dataset.sig === sig) return;
+  bar.dataset.sig = sig;
+  bar.replaceChildren(...(show ? mine.quick : []).map((q) => {
+    const b = el("button", "btn small" + (q.primary ? " primary" : ""), esc(q.label));
+    if (q.title) b.title = q.title;
+    b.disabled = q.enabled ? !q.enabled() : false;
+    b.onclick = () => q.run();
+    return b;
+  }));
+  if (S.shown) fitMidline();
+}
+
+// ---------------------------------------------------------------- reading a whole hand
+
+const handView = { pid: null };
+function openHandView(pid) { handView.pid = pid; renderHandView(); }
+function closeHandView() { handView.pid = null; $("#handview").classList.add("hidden"); }
+
+/** Every card of a visible hand, large and with its full text, so the whole hand can be read at once. */
+function renderHandView() {
+  const box = $("#handview");
+  const p = handView.pid && S.shown?.players.find((x) => x.id === handView.pid);
+  if (!p || !p.hand || !p.hand.length) { closeHandView(); return; }
+  const sig = p.hand.map((c) => c.id + ":" + (mine.refs.has(c.id) ? 1 : 0)).join(",") + "|" + mine.id + "|" + settings.images;
+  if (!box.classList.contains("hidden") && box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const head = el("div", "phead", `<h3>${esc(p.is_you ? "Your hand" : p.name + "'s hand")} <span class="pcount">${p.hand.length} card${p.hand.length === 1 ? "" : "s"}</span></h3>`);
+  const close = el("button", "btn small", "Close");
+  close.onclick = closeHandView;
+  head.append(close);
+  const grid = el("div", "hv-grid");
+  for (const c0 of p.hand) {
+    const c = { ...(known.get(c0.id) || {}), ...c0 };
+    const cell = el("div", "hv-cell");
+    const d = el("div", "card"); d.innerHTML = `<div class="face"></div><div class="badges"></div>`;
+    fillFace(d.firstElementChild, c);
+    const acts = !replay.on && mine.refs.get(c.id);
+    const hint = acts && acts.length ? (acts.length === 1 ? (acts[0].disabled ? "" : "Click: " + plain(acts[0].label)) : `Click to choose between ${acts.length} actions`) : "";
+    cell.append(d, el("div", "hv-text",
+      `<div class="hv-name"><span>${esc(c.name || "")}</span><span>${manaHTML(c.mana_cost)}</span></div><div class="hv-type">${esc(c.type || "")}</div>` +
+      `<div class="hv-body">${esc(c.text || "")}</div>${c.power != null ? `<div class="hv-pt">${c.power}/${c.toughness}</div>` : c.loyalty != null ? `<div class="hv-pt">Loyalty ${c.loyalty}</div>` : ""}` +
+      (hint ? `<div class="hv-act">${esc(hint)}</div>` : "")));
+    if (hint) { cell.classList.add("selectable"); cell.onclick = () => clickCard(c.id, cell); }
+    grid.append(cell);
+  }
+  box.replaceChildren(head, grid);
+  box.classList.remove("hidden");
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeHandView(); });
+document.addEventListener("mousedown", (e) => { const b = $("#handview"); if (!b.classList.contains("hidden") && !b.contains(e.target) && !e.target.closest(".handbtn, #cardmenu")) closeHandView(); });
+
 async function submitMine(token, answer, errBox, label) {
+  if (mine.sending) return;
+  mine.sending = true;
+  const body = $("#mine-body");
+  body.querySelectorAll("button, select, input").forEach((b) => (b.disabled = true));
+  document.querySelectorAll("#quickbar button, #cardmenu button").forEach((b) => (b.disabled = true));
+  const restore = () => { mine.sending = false; body.querySelectorAll("button, select, input").forEach((b) => (b.disabled = !!b.dataset.off)); if (mine.validate) mine.validate(); $("#quickbar").dataset.sig = "x"; renderQuickbar(); };
   try {
     const r = await fetch(`/api/agent/act?wait=0`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify(answer) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { errBox.textContent = j.error || ("HTTP " + r.status); return; }
+    if (!r.ok) { errBox.textContent = j.error || ("HTTP " + r.status); restore(); errBox.scrollIntoView({ block: "nearest" }); return; }
     mine = freshMine(null); mine.last = label || null; refreshSelectable();
     $("#mine-body").dataset.sig = "";
     $("#mine-body").replaceChildren(el("div", "dim", label ? `✓ ${rich(label)}` : "✓ Sent"));
     poll();
-  } catch (e) { errBox.textContent = e.message; }
+  } catch (e) { errBox.textContent = e.message; restore(); }
 }
 
 /** Lights up a card on the table (and shows it) while the pointer is on one of its buttons in the panel. */
@@ -1845,7 +1985,9 @@ function buildDecisionUI(d, token) {
   const send = (a, label) => submitMine(token, { decision_id: d.id, ...a }, err, label);
   const opts = d.options || [];
   const scroll = el("div", "scroll");
-  const addRef = (cardId, label, run, btn) => { if (!cardId) return; (mine.refs.get(cardId) || mine.refs.set(cardId, []).get(cardId)).push({ label, run, btn }); };
+  const addRef = (ref, label, run, btn, disabled) => { if (!ref) return; (mine.refs.get(ref) || mine.refs.set(ref, []).get(ref)).push({ label, run, btn, disabled }); };
+  /** a button that can't do anything right now is greyed (and stays so until the answer is back) */
+  const off = (b, why) => { b.disabled = true; b.dataset.off = "1"; if (why) b.title = why; };
 
   if (d.type === "priority") {
     const acts = opts.filter((o) => o.id !== "pass");
@@ -1865,17 +2007,24 @@ function buildDecisionUI(d, token) {
         if (o.from_zone && o.from_zone !== "hand" && o.from_zone !== "battlefield") b.insertAdjacentHTML("afterbegin", `<span class="okind">from ${esc(o.from_zone.replace(/_/g, " "))}</span>`);
         const run = () => send({ choice: o.id }, o.text);
         b.onclick = run;
+        if (o.disabled) off(b, "This didn't work a moment ago: it was cancelled, or its cost or targets couldn't be paid or chosen.");
         linkHover(b, o.card);
-        addRef(o.card, o.text, run, b);
+        addRef(o.card, o.text, run, b, !!o.disabled);
         scroll.append(b);
       }
     }
     scroll.append(el("div", "ogroup", "Pass"));
     const pass = opts.find((o) => o.id === "pass");
     const pb = el("button", "optbtn pass", esc(pass ? plain(pass.text) : "Pass priority"));
-    pb.onclick = () => send({ choice: "pass" }, "Passed");
+    const passRun = () => send({ choice: "pass" }, "Passed");
+    pb.onclick = passRun;
     const eot = el("button", "optbtn pass", "Pass until end of turn <span class=\"oeff\">Skip ahead; you'll still be asked when you must decide something.</span>");
-    eot.onclick = () => send({ choice: "pass", pass_until: "end_of_turn" }, "Passed until end of turn");
+    const eotRun = () => send({ choice: "pass", pass_until: "end_of_turn" }, "Passed until end of turn");
+    eot.onclick = eotRun;
+    mine.quick = [
+      { label: S.shown?.stack.length ? "Pass · let it resolve" : "Pass", primary: true, run: passRun, title: pass ? plain(pass.text) : "Pass priority" },
+      { label: "Pass to end of turn", run: eotRun, title: "Skip ahead; you'll still be asked when you must decide something." },
+    ];
     scroll.append(pb, eot);
     box.append(scroll, err);
     manaToggle(token).then((t) => box.append(t));
@@ -1889,41 +2038,62 @@ function buildDecisionUI(d, token) {
     const paying = /Pay Mana Cost/i.test(d.prompt || "");
     if (paying) box.append(el("div", "dhelp", "Click a glowing land or mana source to tap it for mana, or press Auto to let the game pick."));
     else if (ents.length) box.append(el("div", "dhelp", single ? "Click one option (or its glowing card)." : `Choose ${d.min === d.max ? d.min : d.min + " to " + d.max}: click options or the glowing cards, then Confirm.`));
+    // how many may be picked: Confirm stays grey until the count is allowed
+    const lo = Math.max(0, d.min ?? 0), hi = d.max == null ? Infinity : d.max;
+    let okBtn = null;
+    const valid = () => mine.chosen.size >= lo && mine.chosen.size <= hi;
+    mine.validate = () => { if (okBtn && !mine.sending) okBtn.disabled = !valid(); renderQuickbar(); };
     for (const o of ents) {
       const b = el("button", "optbtn", rich(o.text));
-      // an option whose id is itself a card id stands for that card
-      const cardId = o.card || (/^c\d+$/.test(o.id) ? o.id : null);
-      const ref = cardId || o.player || o.stack_item || o.id;
+      // an option whose id is itself a card id stands for that card; so does an option naming exactly one card
+      const named = [...new Set([...(o.text || "").matchAll(/\((c\d+)\)/g)].map((m) => m[1]))];
+      const cardId = o.card || (/^c\d+$/.test(o.id) ? o.id : null) || (named.length === 1 ? named[0] : null);
+      const ref = cardId || o.player || o.stack_item || null;
       const toggle = () => {
         if (single) { send({ choices: [o.id] }, o.text); return; }
-        if (mine.chosen.has(o.id)) mine.chosen.delete(o.id); else mine.chosen.add(o.id);
+        if (mine.chosen.has(o.id)) mine.chosen.delete(o.id);
+        else { if (hi === 1) { mine.chosen.clear(); mine.chosenRefs.clear(); scroll.querySelectorAll(".optbtn.sel").forEach((x) => x.classList.remove("sel")); } mine.chosen.add(o.id); }
         b.classList.toggle("sel", mine.chosen.has(o.id));
-        els.get(ref)?.classList.toggle("chosen", mine.chosen.has(o.id));
+        if (ref) { if (mine.chosen.has(o.id)) mine.chosenRefs.add(ref); else mine.chosenRefs.delete(ref); }
         showCount();
+        refreshSelectable();
+        mine.validate();
       };
       b.onclick = toggle;
       linkHover(b, cardId);
-      addRef(cardId, single ? (/^Pay Mana/i.test(d.prompt.split("|").pop().trim()) ? "Tap " + plain(o.text) + " for mana" : plain(o.text)) : "Pick " + plain(o.text), toggle, b);
+      addRef(ref, single ? (/^Pay Mana/i.test(d.prompt.split("|").pop().trim()) ? "Tap " + plain(o.text) + " for mana" : plain(o.text)) : "Pick " + plain(o.text), toggle, b);
       scroll.append(b);
     }
     const acts = el("div", "actions");
+    const confirmRun = () => send({ choices: [...mine.chosen] }, `Chose ${[...mine.chosen].map((id) => plain(opts.find((o) => o.id === id)?.text || id)).join(", ") || "nothing"}`);
     if (ents.length && !single) {
-      const ok = el("button", "btn primary", "Confirm selection");
-      ok.onclick = () => send({ choices: [...mine.chosen] }, `Chose ${[...mine.chosen].map((id) => plain(opts.find((o) => o.id === id)?.text || id)).join(", ") || "nothing"}`);
-      acts.append(ok, count); showCount();
+      okBtn = el("button", "btn primary", "Confirm selection");
+      okBtn.onclick = confirmRun;
+      okBtn.title = lo === hi ? `Pick exactly ${lo}` : `Pick ${lo} to ${hi === Infinity ? "any number" : hi}`;
+      acts.append(okBtn, count); showCount();
+      mine.quick.push({ label: "Confirm", primary: true, run: confirmRun, enabled: valid, title: okBtn.title });
     }
     for (const o of buttons) {
-      const b = el("button", o.id === "ok" || buttons.length === 1 ? "btn primary" : "btn", esc(buttonLabel(o.text)));
-      b.onclick = () => send({ choices: [o.id] }, buttonLabel(o.text));
+      const primary = o.id === "ok" || buttons.length === 1;
+      const b = el("button", primary ? "btn primary" : "btn", esc(buttonLabel(o.text)));
+      const run = () => send({ choices: [o.id] }, buttonLabel(o.text));
+      b.onclick = run;
       acts.append(b);
+      mine.quick.push({ label: buttonLabel(o.text), primary: primary && !(ents.length && !single), run });
     }
+    mine.validate();
     box.append(scroll, acts, err);
     return box;
   } else if (d.type === "number") {
     const inp = el("input"); inp.type = "number"; inp.min = d.min; if (d.max != null) inp.max = d.max; inp.value = d.min;
     const ok = el("button", "btn primary", "OK");
     ok.onclick = () => send({ number: parseInt(inp.value, 10) }, "Chose " + inp.value);
-    inp.onkeydown = (e) => { if (e.key === "Enter") ok.click(); };
+    inp.onkeydown = (e) => { if (e.key === "Enter" && !ok.disabled) ok.click(); };
+    // OK is grey while the number is out of range
+    const inRange = () => { const v = Number(inp.value); return inp.value !== "" && Number.isInteger(v) && v >= d.min && (d.max == null || v <= d.max); };
+    mine.validate = () => { if (!mine.sending) ok.disabled = !inRange(); };
+    inp.oninput = mine.validate;
+    mine.validate();
     const acts = el("div", "actions"); acts.append(inp, ok);
     box.append(el("div", "dim", `Between ${d.min} and ${d.max ?? "∞"}`), acts, err);
     return box;
@@ -1942,7 +2112,7 @@ function buildDecisionUI(d, token) {
         const label = atk ? plain(d.defenders.find((x) => x.id === t)?.text || t) : (d.attackers.find((x) => x.id === t)?.name || t);
         sel.append(new Option(label, t));
       }
-      const mark = () => els.get(c.id)?.classList.toggle("chosen", !!sel.value);
+      const mark = () => { if (sel.value) mine.chosenRefs.add(c.id); else mine.chosenRefs.delete(c.id); refreshSelectable(); };
       sel.onchange = mark;
       rows.append(sel); sels.push([c.id, sel]);
       addRef(c.id, atk ? "Toggle attacking" : "Toggle blocking", () => { sel.selectedIndex = sel.selectedIndex === 0 && sel.options.length > 1 ? 1 : 0; mark(); });
@@ -1955,12 +2125,16 @@ function buildDecisionUI(d, token) {
     };
     if (atk) {
       const all = el("button", "btn", "All attack");
-      all.onclick = () => sels.forEach(([id, sel]) => { if (sel.options.length > 1) sel.selectedIndex = 1; els.get(id)?.classList.toggle("chosen", !!sel.value); });
+      all.onclick = () => { sels.forEach(([id, sel]) => { if (sel.options.length > 1) sel.selectedIndex = 1; if (sel.value) mine.chosenRefs.add(id); }); refreshSelectable(); };
       acts.append(all);
     }
     const none = el("button", "btn", atk ? "No attack" : "No blocks");
     none.onclick = () => send(atk ? { attacks: [] } : { blocks: [] }, atk ? "No attack" : "No blocks");
     acts.append(ok, none);
+    mine.quick = [
+      { label: atk ? "Declare attackers" : "Declare blockers", primary: true, run: () => ok.onclick() },
+      { label: atk ? "No attack" : "No blocks", run: () => none.onclick() },
+    ];
     if (atk && d.attackers.length) box.append(el("div", "dim", "Defenders: " + d.defenders.map((x) => esc(plain(x.text))).join(", ")));
     box.append(rows, acts, err);
     return box;

@@ -206,10 +206,31 @@ public class AgentGuiGame extends AbstractGuiGame {
     // ------------------------------------------------------------------------------------------------------------
     // Priority
 
+    /** The last action this seat chose at priority, to notice when it silently did nothing (cancelled, or a cost
+     *  or target that could not be paid or chosen): Forge then just asks for priority again. */
+    private String lastTryOption, lastTryText;
+    private int lastTryLog = -1, lastTryTurn = -1;
+    private PhaseType lastTryPhase;
+
+    /** Game log entries that show something happened (mana taps alone don't count). */
+    private static int eventCount(Game game) {
+        int n = 0;
+        for (forge.game.GameLogEntry e : game.getGameLog().getAllEntries()) if (e.type() != forge.game.GameLogEntryType.MANA) n++;
+        return n;
+    }
+
     private void handlePriority(InputPassPriority inp) {
         Game game = game();
         Player me = me();
         PhaseHandler ph = game.getPhaseHandler();
+        String failedOption = null;
+        if (lastTryOption != null) {
+            if (ph.getTurn() == lastTryTurn && ph.getPhase() == lastTryPhase && eventCount(game) == lastTryLog) {
+                failedOption = lastTryOption;
+                pendingErrors.add("“" + lastTryText + "” didn't happen: it was cancelled, or its cost or targets couldn't be paid or chosen right now.");
+            }
+            lastTryOption = null;
+        }
         boolean myTurn = ph.isPlayerTurn(me);
         PhaseType phase = ph.getPhase();
         boolean stackEmpty = game.getStack().isEmpty();
@@ -257,6 +278,7 @@ public class AgentGuiGame extends AbstractGuiGame {
             String base = actionBase(sa);
             String oid = baseCount.get(base) > 1 ? base + "-" + sa.getId() : base;
             Decision.Option o = d.addOption(oid, describeAbility(sa), sa, Ids.card(sa.getHostCard().getView()));
+            if (oid.equals(failedOption)) o.extra.put("disabled", true);
             if (sa.isSpell()) {
                 try {
                     String eff = sa.toString().replace("(X=0)", "").replace("\n", " ").trim();
@@ -299,6 +321,8 @@ public class AgentGuiGame extends AbstractGuiGame {
             inp.passPriority();
         } else {
             d.answerSummary = o.text;
+            lastTryOption = o.id; lastTryText = o.text.replaceAll("\\s*\\(c\\d+\\)", "");
+            lastTryTurn = ph.getTurn(); lastTryPhase = ph.getPhase(); lastTryLog = eventCount(game);
             inp.selectAbility((SpellAbility) o.value);
         }
     }
@@ -347,6 +371,10 @@ public class AgentGuiGame extends AbstractGuiGame {
                 try {
                     boolean afford = sa.getPayCosts() == null || !sa.getPayCosts().hasManaCost()
                             || ComputerUtilMana.canPayManaCost(sa, me, 0, false);
+                    // non-mana costs too (tap another creature, sacrifice, discard...): an action whose cost can't be
+                    // paid would only be cancelled again
+                    if (afford && sa.getPayCosts() != null && !sa.isLandAbility())
+                        afford = forge.game.cost.CostPayment.canPayAdditionalCosts(sa.getPayCosts(), sa, false, me);
                     if (afford && (sa.isLandAbility() || ComputerUtilAbility.isFullyTargetable(sa))) out.add(sa);
                 } catch (Exception e) {
                     out.add(sa); // when in doubt, offer it

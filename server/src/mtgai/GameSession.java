@@ -61,6 +61,12 @@ public final class GameSession {
     private final List<Activity> activity = new ArrayList<>();
     /** Board snapshots for the viewer's replay timeline. */
     public final Timeline timeline = new Timeline(this);
+    /** A game branched off another: Forge's game state to start from (the board, turn and step), else null. */
+    public volatile String startState;
+    /** Where this game came from, in words ("Rematch of g1…", "Branch of g1… at turn 12, Main I"), or null. */
+    public volatile String origin;
+    /** The game this one was made from (a rematch or a branch), or null. */
+    public volatile String parentId;
     private final AtomicLong activitySeq = new AtomicLong();
     /** Per seat: automatic actions not yet reported to the agent, with auto-passes folded into counts. */
     private final Map<Integer, List<String>> pendingAuto = new HashMap<>();
@@ -77,7 +83,11 @@ public final class GameSession {
     }
 
     Seat addSeat(Seat.Kind kind, DeckImporter.Result deck, String name) {
-        Seat s = new Seat(this, seats.size(), kind, deck, name);
+        return addSeat(kind, deck, name, null);
+    }
+
+    Seat addSeat(Seat.Kind kind, DeckImporter.Result deck, String name, String token) {
+        Seat s = new Seat(this, seats.size(), kind, deck, name, token);
         seats.add(s);
         return s;
     }
@@ -117,7 +127,9 @@ public final class GameSession {
         status = Status.RUNNING;
         startedAt = System.currentTimeMillis();
         try {
-            GameRules rules = new GameRules(gameType);
+            // a branch starts the way Forge's puzzles do: no coin toss or mulligans, then the saved board is laid out
+            // (the game keeps its own variant, so Commander rules still apply)
+            GameRules rules = new GameRules(startState != null ? GameType.Puzzle : gameType);
             rules.setAppliedVariants(EnumSet.of(gameType));
             rules.setGamesPerMatch(1);
             List<RegisteredPlayer> players = new ArrayList<>();
@@ -151,10 +163,31 @@ public final class GameSession {
             for (Player p : g.getPlayers()) p.updateOpponentsForView();
             game = g;
             record(-1, "info", "Game started: " + gameType + ", " + seats.size() + " players.");
+            g.subscribeToEvents(timeline.new PriorityListener());
             timeline.start();
             g.getAction().invoke(() -> {
                 try {
-                    match.startGame(g);
+                    if (startState == null) match.startGame(g);
+                    else {
+                        forge.game.GameState gs = new forge.game.GameState();
+                        gs.parse(Arrays.asList(branchState(startState, seats.size()).split("\n")));
+                        match.startGame(g, () -> {
+                            try {
+                                gs.applyToGame(g);
+                            } catch (Throwable t) {
+                                error = "Could not start from that moment: Forge failed to lay out the board (" + t + "). Try a moment from another step or turn.";
+                                throw t;
+                            }
+                            // the combat that the beginning of combat would have opened
+                            var ph = g.getPhaseHandler();
+                            if (ph.getPhase() == forge.game.phase.PhaseType.COMBAT_BEGIN && ph.getCombat() == null) ph.setCombat(new forge.game.combat.Combat(ph.getPlayerTurn()));
+                            // the turn number and whose turn it is, as the viewers and agents see them
+                            g.updateTurnForView();
+                            g.updatePhaseForView();
+                            g.updatePlayerTurnForView();
+                            record(-1, "info", "Branched game: play resumes from " + origin.replaceFirst("^Branch of \\S+ at ", "") + ".");
+                        });
+                    }
                 } catch (Throwable t) {
                     Log.error("Game " + id + " crashed", t);
                     error = String.valueOf(t);
@@ -168,6 +201,17 @@ public final class GameSession {
             error = String.valueOf(t);
             seats.forEach(Seat::wakeAll);
         }
+    }
+
+    /**
+     * Forge can set up a combat in progress only between two players, and only at the attack and block steps: a branch
+     * taken after damage starts at the end of combat, and with more than two players one taken during the attack or
+     * block steps starts at the beginning of combat (attackers are declared again).
+     */
+    static String branchState(String state, int players) {
+        state = state.replaceAll("(?m)^activephase=COMBAT_(FIRST_STRIKE_DAMAGE|DAMAGE)$", "activephase=COMBAT_END");
+        if (players <= 2) return state;
+        return state.replaceAll("(?m)^activephase=COMBAT_(DECLARE_ATTACKERS|DECLARE_BLOCKERS)$", "activephase=COMBAT_BEGIN");
     }
 
     private String uniqueName(Seat s) {
@@ -383,6 +427,8 @@ public final class GameSession {
         m.put("created_at", createdAt);
         if (error != null) m.put("error", error);
         if (winner != null) m.put("winner", winner);
+        if (origin != null) m.put("origin", origin);
+        if (parentId != null) m.put("parent_id", parentId);
         List<Object> ss = new ArrayList<>();
         for (Seat s : seats) {
             Map<String, Object> sm = new LinkedHashMap<>();

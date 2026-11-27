@@ -533,6 +533,80 @@
      }
     }
    }
+  },
+  "/api/games/{id}/rematch": {
+   "post": {
+    "summary": "Host only: a new game with the same decks and seats. A finished game is closed, and its seats keep their tokens (agents carry straight on).",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "key",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The new game's lobby, host_key, closed (old id or null) and tokens_carried."
+     }
+    }
+   }
+  },
+  "/api/games/{id}/branch": {
+   "post": {
+    "summary": "Host only: a new game starting from the board at one timeline moment.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "key",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "at": {
+          "type": "integer",
+          "description": "The moment's i from GET /api/games/{id}/timeline (moments with branchable: true; otherwise the nearest saved moment of that turn is used)."
+         }
+        },
+        "required": [
+         "at"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The new game's lobby and host_key."
+     }
+    }
+   }
   }
  }
 }

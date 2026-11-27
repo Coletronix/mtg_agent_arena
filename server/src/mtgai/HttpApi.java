@@ -122,6 +122,8 @@ public final class HttpApi {
                 if (player != null) maskSnapshot(snap, player);
                 return snap;
             }
+            if (p.length == 4 && p[3].equals("rematch") && method.equals("POST")) { requireHost(ex, q, g); return rematch(g, ex); }
+            if (p.length == 4 && p[3].equals("branch") && method.equals("POST")) { requireHost(ex, q, g); return branch(g, body(ex), ex); }
             if (p.length == 4 && p[3].equals("concede") && method.equals("POST")) {
                 requireHost(ex, q, g);
                 JsonObject b = body(ex);
@@ -311,6 +313,66 @@ public final class HttpApi {
         Map<String, Object> m = g.lobbyJson(true, baseUrl(ex));
         m.put("host_key", g.hostKey);
         m.put("viewer_url", baseUrl(ex) + "/#game=" + id + "&key=" + g.hostKey);
+        return m;
+    }
+
+    /**
+     * A new game like {@code old}: the same format, settings, decks and seats. With {@code carryTokens}, every seat
+     * keeps its token and joined state, so the agents and players of the old game simply carry on in the new one.
+     */
+    private GameSession gameLike(GameSession old, boolean carryTokens) {
+        String id;
+        synchronized (this) {
+            id = String.format("g%d%s", ++gameCounter, Long.toString(System.currentTimeMillis() % 100000, 36));
+        }
+        GameSession g = new GameSession(id, old.gameType, old.decisionTimeoutSeconds, old.startingLife);
+        g.autoPassWhenNoActions = old.autoPassWhenNoActions;
+        g.concedeAfterTimeouts = old.concedeAfterTimeouts;
+        g.parentId = old.id;
+        for (Seat s : old.seats) {
+            Seat n = g.addSeat(s.kind, s.deck, s.name, carryTokens ? s.token : null);
+            n.nameFixed = s.nameFixed || carryTokens;
+            if (carryTokens && s.joined) { n.joined = true; n.lastSeen = System.currentTimeMillis(); }
+        }
+        return g;
+    }
+
+    private Map<String, Object> created(GameSession g, HttpExchange ex) {
+        games.put(g.id, g);
+        Log.info("Created game " + g.id + " (" + g.origin + ")");
+        if (g.seats.stream().allMatch(s -> s.joined)) g.start();
+        Map<String, Object> m = g.lobbyJson(true, baseUrl(ex));
+        m.put("host_key", g.hostKey);
+        m.put("viewer_url", baseUrl(ex) + "/#game=" + g.id + "&key=" + g.hostKey);
+        return m;
+    }
+
+    /** A new game with the same decks and seats. A finished game is closed, and its players carry straight on. */
+    private Object rematch(GameSession old, HttpExchange ex) {
+        boolean over = old.isOver();
+        GameSession g = gameLike(old, over);
+        g.origin = "Rematch of " + old.id;
+        if (over) {
+            games.remove(old.id);
+            Log.info("Closed game " + old.id + " (rematch " + g.id + ")");
+        }
+        Map<String, Object> m = created(g, ex);
+        m.put("closed", over ? old.id : null);
+        m.put("tokens_carried", over);
+        return m;
+    }
+
+    /** A new game that starts from the board at one moment of this game's timeline, to try other decisions. */
+    private Object branch(GameSession old, JsonObject b, HttpExchange ex) {
+        Integer at = Json.integer(b, "at");
+        if (at == null) throw new ApiError(400, "Give \"at\": the timeline moment (its \"i\") to branch from.");
+        Map<String, Object> st = old.timeline.forgeState(at);
+        if (st == null) throw new ApiError(400, "No moment of that turn could be saved for branching (or it is before the first turn). Pick another turn.");
+        GameSession g = gameLike(old, false);
+        g.startState = (String) st.get("state");
+        g.origin = "Branch of " + old.id + " at turn " + st.get("turn") + " (" + st.get("active") + "'s turn, " + String.valueOf(st.get("phase")).replace("main1", "first main phase").replace("main2", "second main phase").replace('_', ' ') + ")";
+        Map<String, Object> m = created(g, ex);
+        m.put("stack_dropped", st.get("stack_busy"));
         return m;
     }
 

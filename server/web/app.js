@@ -313,7 +313,11 @@ function learn(state) {
 // ================================================================ top bar, join prompts
 
 function renderTopbar(lobby) {
-  setText($("#gb-id"), lobby.game_id + " · " + lobby.format);
+  setText($("#gb-id"), lobby.game_id + " · " + lobby.format + (lobby.origin ? " · " + lobby.origin.replace(/ \(.*\)$/, "") : ""));
+  $("#gb-id").title = lobby.origin || "";
+  // only the host can start games from this one
+  $("#btn-rematch").classList.toggle("hidden", !S.key || lobby.status === "lobby");
+  $("#btn-rematch").classList.toggle("primary", lobby.status === "finished" || lobby.status === "error");
   const st = $("#gb-status");
   setText(st, lobby.status + (lobby.winner ? " — " + lobby.winner + " won" : ""));
   st.className = "plaque " + lobby.status;
@@ -1273,7 +1277,11 @@ function updateGameOver() {
   const s = S.shown;
   const show = !!(s && s.game_over && announcer.idle());
   $("#gameover").classList.toggle("hidden", !show);
-  if (show) setHTML($("#gameover"), `<div class="goline">${s.winner ? esc(s.winner) + " wins" : "A draw"}</div><div class="gosub">The game is over · use the bar below to replay it</div>`);
+  if (show && $("#gameover").dataset.h !== "over:" + s.winner) {
+    setHTML($("#gameover"), `<div class="goline">${s.winner ? esc(s.winner) + " wins" : "A draw"}</div><div class="gosub">The game is over · use the bar below to replay it</div>`);
+    $("#gameover").dataset.h = "over:" + s.winner;
+    if (S.key) { const b = el("button", "btn primary", "↻ New game, same decks"); b.onclick = () => spawnGame("rematch"); $("#gameover").append(b); }
+  }
 }
 
 function pileCards(pile, cards) {
@@ -1752,6 +1760,14 @@ const timelineUI = {
     $("#tl-next").disabled = !replay.on || pos >= n - 1;
     $("#tl-play").disabled = n < 2;
     $("#tl-play").textContent = replay.playing ? "❚❚" : "▶";
+    // branching: the host, at a moment picked on the timeline
+    const bb = $("#tl-branch");
+    const cm = replay.on ? this.branchTarget() : null;
+    bb.classList.toggle("hidden", !S.key || !replay.on);
+    bb.disabled = !cm;
+    const shown = replay.metas[this.current()];
+    bb.title = !replay.on ? "" : !cm ? (shown && shown.turn > 0 ? "No moment of this turn could be saved for branching. Pick another turn." : "Pick a moment after the first turn has begun.")
+      : "Start a new game from the board at this moment (turn " + cm.turn + ", " + (PHASES.find((p) => p[0] === cm.phase)?.[1] || cm.phase) + "), to try different decisions" + (cm.stack_busy ? ". Spells on the stack at this moment are not carried over." : ".");
     if (!replay.on) { setText($("#tl-label"), S.timelineSize ? `Live · turn ${replay.metas[replay.metas.length - 1]?.turn ?? "–"} · ${S.timelineSize} moments` : "Live"); return; }
     const m = replay.metas[this.current()];
     setText($("#tl-label"), m ? `Turn ${m.turn}${m.active ? " (" + m.active + ")" : ""} · ${PHASES.find((p) => p[0] === m.phase)?.[1] || m.phase} · ${new Date(m.time).toLocaleTimeString()}` : "");
@@ -1818,6 +1834,24 @@ const timelineUI = {
     const m = i == null ? null : replay.metas[i];
     $("#tl-track").title = m ? `Turn ${m.turn}${m.active ? " · " + m.active + "'s turn" : ""} · ${PHASES.find((p) => p[0] === m.phase)?.[1] || m.phase} — click to go there` : "";
   },
+  /**
+   * The moment a branch starts from: the one shown, or (when the board was changing as it was recorded, so it
+   * couldn't be saved) the nearest saved moment of the same turn, earlier ones first.
+   */
+  branchTarget() {
+    const i = this.current();
+    const m = replay.metas[i];
+    if (!m) return null;
+    if (m.branchable) return m;
+    for (let d = 1; d < 400; d++) {
+      for (const j of [i - d, i + d]) {
+        const x = replay.metas[j];
+        if (x && x.turn === m.turn && x.branchable) return x;
+      }
+      if (!replay.metas[i - d] && !replay.metas[i + d]) break;
+    }
+    return null;
+  },
   /** Jumps to the start of the previous or next turn. */
   jumpTurn(d) {
     if (!this.segs.length) return;
@@ -1866,17 +1900,19 @@ async function showSnapshot(i, animate) {
   learn(snap.state);
   const prev = S.shown;
   renderBoard(st, { animate: animate && !!prev });
+  let told = 0;
   if (animate && prev) {
     diffEffects(prev, st, true);
     const acts = (snap.activity || []).filter((a) => S.p === "all" || a.seat === -1 || String(a.seat) === String(S.p));
-    for (const ev of narrate(acts, snap.log_entries || [])) if (ev.banner) announcer.push(ev);
+    for (const ev of narrate(acts, snap.log_entries || [])) if (ev.banner) { announcer.push(ev); told++; }
   }
   timelineUI.label();
-  return true;
+  return told > 0 ? "told" : true;
 }
 
 async function startReplay(i, play) {
-  if (!replay.metas.length || Date.now() - replay.metaAt > 3000) await loadMetas();
+  // (fresh, so which moments can be branched from is up to date)
+  if (!replay.metas.length || Date.now() - replay.metaAt > 1500) await loadMetas();
   if (!replay.metas.length) return;
   if (!replay.on) { replay.on = true; announcer.clear(); $("#table").classList.add("replaying"); $("#replaymark").classList.remove("hidden"); }
   i = Math.max(0, Math.min(i, replay.metas.length - 1));
@@ -1911,7 +1947,8 @@ async function togglePlay(force) {
     const ok = await showSnapshot(replay.metas[pos + 1].i, true).catch(() => false);
     if (!ok) break;
     const pace = PACE[settings.pace] || 1;
-    await sleep(Math.max(250, 650 * (pace || 0.6)));
+    // moments where something is announced get time to be seen; the small steps between them go by quickly
+    await sleep(ok === "told" ? Math.max(250, 650 * (pace || 0.6)) : 160);
     while (replay.playing && !announcer.idle()) await sleep(120);
   }
   timelineUI.label();
@@ -2427,6 +2464,52 @@ function buildDecisionUI(d, token) {
   return box;
 }
 
+// ================================================================ new games from this one: rematch, branch
+
+/**
+ * Starts a new game from this one: "rematch" (same decks and players; a finished game is closed and its players
+ * carry straight on) or "branch" (from the board at the moment shown on the timeline). Then opens it, taking the
+ * seat this browser plays.
+ */
+async function spawnGame(kind) {
+  const lobby = S.lobby;
+  if (!S.key || !lobby) return;
+  let body = {};
+  if (kind === "rematch") {
+    const over = lobby.status === "finished" || lobby.status === "error";
+    if (!over && !confirm("This game is still going. Start a new game with the same decks next to it? (This one keeps running; agents will need their new prompts.)")) return;
+  } else {
+    const m = timelineUI.branchTarget();
+    if (!m) return;
+    const words = `Start a new game from turn ${m.turn}${m.active ? " (" + m.active + "'s turn" : ""}, ${PHASES.find((p) => p[0] === m.phase)?.[1] || m.phase}${m.active ? ")" : ""}?\n\n` +
+      "The board is copied as it was: every card in every zone (libraries in order), life, counters, mana and whose turn it is. " +
+      (m.stack_busy ? "Spells and abilities on the stack at that moment are NOT carried over. " : "") +
+      (/damage/.test(m.phase) ? "A combat can't be copied once damage is being dealt: the branch starts at the end of combat. "
+        : S.seats.length > 2 && /declare_/.test(m.phase) ? "With more than two players, a combat in progress can't be copied: the branch starts at the beginning of combat, and attackers are declared again. " : "") +
+      "Effects that last until end of turn and this turn's history (spells cast, damage dealt) start fresh.\n\nThis game is left as it is.";
+    if (!confirm(words)) return;
+    body = { at: m.i };
+  }
+  const mySeat = playingSeat(S.game);
+  const myTok = mySeat != null ? myToken(S.game, mySeat) : null;
+  try {
+    const g = await api("POST", `/api/games/${S.game}/${kind}?key=${encodeURIComponent(S.key)}`, body, { "X-Host-Key": S.key });
+    saveKey(g.game_id, g.host_key);
+    let seat = null;
+    if (mySeat != null) {
+      seat = mySeat;
+      if (g.tokens_carried && myTok) saveToken(g.game_id, mySeat, myTok);
+      else if (g.seats[mySeat]?.controller === "human") {
+        // take the same seat again, under the same name
+        const j = await api("POST", `/api/games/${g.game_id}/join`, { name: S.seats[mySeat]?.name || "Human", seat: mySeat }, { "X-Host-Key": g.host_key });
+        saveToken(g.game_id, mySeat, j.token);
+      } else seat = null;
+    }
+    stopReplay(true);
+    location.hash = `game=${g.game_id}&key=${g.host_key}${seat != null ? "&p=" + seat : ""}`;
+  } catch (e) { alert("Could not start the new game: " + e.message); }
+}
+
 // ================================================================ controls
 
 function toggleSide(force) {
@@ -2452,6 +2535,8 @@ function initControls() {
   $("#cardsize").onchange = (e) => { settings.size = e.target.value; saveSettings(); if (S.shown) renderBoard(S.shown, { animate: false }); };
   $("#opt-images").onchange = (e) => { settings.images = e.target.checked; saveSettings(); faceSig.clear(); if (S.shown) renderBoard(S.shown, { animate: false }); };
   $("#btn-chronicle").onclick = () => toggleSide();
+  $("#btn-rematch").onclick = () => spawnGame("rematch");
+  $("#tl-branch").onclick = () => spawnGame("branch");
   const vp = $("#viewpanel"), vb = $("#btn-view");
   vb.onclick = (e) => { e.stopPropagation(); vp.classList.toggle("hidden"); vb.setAttribute("aria-expanded", String(!vp.classList.contains("hidden"))); };
   document.addEventListener("mousedown", (e) => { if (!vp.contains(e.target) && e.target !== vb) { vp.classList.add("hidden"); vb.setAttribute("aria-expanded", "false"); } });

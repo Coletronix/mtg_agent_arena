@@ -19,6 +19,7 @@
     <label class="ctl" id="persp-ctl"><span class="lbl">Seen by</span>
       <select id="perspective" title="Whose eyes to watch through. 'Everything' shows every hand."></select>
     </label>
+    <button id="btn-rematch" class="btn small hidden" title="Start a new game with the same decks and players. A finished game is closed, and its players carry straight on into the new one.">↻ New game, same decks</button>
     <button id="btn-chronicle" class="btn small" title="Show or hide the side panel (your moves and the chronicle)">Chronicle</button>
     <div class="viewmenu">
       <button id="btn-view" class="btn small" title="Display settings" aria-haspopup="true" aria-expanded="false">View ▾</button>
@@ -119,6 +120,7 @@
       <button class="btn small" id="tl-next" title="One moment forward (→)">▶▏</button>
       <div class="tl-track" id="tl-track"><div id="tl-turns" class="tl-turns"></div><div id="tl-head" class="tl-head hidden"></div></div>
       <span id="tl-label" class="tl-label">Live</span>
+      <button class="btn small hidden" id="tl-branch" title="Start a new game from the board at this moment, to try different decisions">⑂ Branch from here</button>
       <button class="btn small live" id="tl-live" title="Back to the live game (Esc)">● Live</button>
     </div>
   </div>

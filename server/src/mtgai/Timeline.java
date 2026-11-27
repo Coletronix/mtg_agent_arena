@@ -26,12 +26,17 @@ public final class Timeline {
         public final long activitySeq;
         public final int logSize;
         final byte[] gz;
-        Snapshot(int index, long time, int turn, String phase, String activePlayer, long activitySeq, int logSize, byte[] gz) {
+        /** Forge's own full game state (every zone in order, life, counters, mana, turn and step), to branch a new
+         *  game from this moment; null when it could not be read. */
+        volatile byte[] forgeGz;
+        /** Spells or abilities were on the stack (a branch can't carry those over). */
+        final boolean stackBusy;
+        Snapshot(int index, long time, int turn, String phase, String activePlayer, long activitySeq, int logSize, byte[] gz, byte[] forgeGz, boolean stackBusy) {
             this.index = index; this.time = time; this.turn = turn; this.phase = phase; this.activePlayer = activePlayer;
-            this.activitySeq = activitySeq; this.logSize = logSize; this.gz = gz;
+            this.activitySeq = activitySeq; this.logSize = logSize; this.gz = gz; this.forgeGz = forgeGz; this.stackBusy = stackBusy;
         }
         Map<String, Object> meta() {
-            return Json.obj("i", index, "time", time, "turn", turn, "phase", phase, "active", activePlayer);
+            return Json.obj("i", index, "time", time, "turn", turn, "phase", phase, "active", activePlayer, "branchable", forgeGz != null, "stack_busy", stackBusy);
         }
     }
 
@@ -41,6 +46,8 @@ public final class Timeline {
     private volatile boolean running;
     private volatile boolean soon;
     private String lastJson;
+    /** The last recorded board, leaving out who holds priority. */
+    private String lastBoard;
     private Thread thread;
 
     Timeline(GameSession session) { this.session = session; }
@@ -81,7 +88,24 @@ public final class Timeline {
         }
     }
 
-    private synchronized void capture() {
+    /**
+     * Records a moment whenever a player gets priority, on the game's own thread: the board can't change while it is
+     * read there, so these moments can always be branched from (the sampler alone misses fast turns, such as the
+     * Forge AI's, where the board never sits still).
+     */
+    public final class PriorityListener {
+        @com.google.common.eventbus.Subscribe
+        public void onEvent(forge.game.event.GameEvent ev) {
+            if (ev instanceof forge.game.event.GameEventPlayerPriority && running) {
+                try { capture(true); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    private void capture() { capture(false); }
+
+    /** @param exact on the game thread: the board holds still, so Forge's state needs no second look */
+    private synchronized void capture(boolean exact) {
         var g = session.game;
         if (g == null) return;
         Map<String, Object> state;
@@ -91,8 +115,25 @@ public final class Timeline {
             return;
         }
         String json = Json.GSON.toJson(state);
-        if (json.equals(lastJson)) return;
+        if (json.equals(lastJson)) {
+            // the board has settled: the latest moment can now be saved for branching if it couldn't be before
+            Snapshot last;
+            synchronized (snaps) { last = snaps.isEmpty() ? null : snaps.get(snaps.size() - 1); }
+            if (last != null && last.forgeGz == null && last.turn > 0) last.forgeGz = forgeState(g, exact ? null : json);
+            return;
+        }
+        Map<String, Object> boardOnly = new LinkedHashMap<>(state);
+        boardOnly.remove("priority_player");
+        String board = Json.GSON.toJson(boardOnly);
+        if (exact && board.equals(lastBoard)) {
+            // only priority moved on: no new moment, but the latest one can be saved for branching now
+            Snapshot last;
+            synchronized (snaps) { last = snaps.isEmpty() ? null : snaps.get(snaps.size() - 1); }
+            if (last != null && last.forgeGz == null && last.turn > 0) last.forgeGz = forgeState(g, null);
+            return;
+        }
         lastJson = json;
+        lastBoard = board;
         String active = null;
         Object ap = state.get("active_player");
         Object players = state.get("players");
@@ -100,10 +141,30 @@ public final class Timeline {
             for (Object o : pl) if (o instanceof Map<?, ?> pm && Objects.equals(pm.get("id"), ap)) active = String.valueOf(pm.get("name"));
         }
         int turn = state.get("turn") instanceof Number n ? n.intValue() : 0;
+        // Forge's own record of the board, so a game can be branched off from this moment (only once turns have begun)
+        boolean busy = !g.getStack().isEmpty();
+        byte[] forge = turn > 0 ? forgeState(g, exact ? null : json) : null;
         synchronized (snaps) {
             if (snaps.size() >= MAX_SNAPSHOTS) thin();
             snaps.add(new Snapshot(snaps.isEmpty() ? 0 : snaps.get(snaps.size() - 1).index + 1, System.currentTimeMillis(), turn,
-                    String.valueOf(state.get("phase")), active, session.activitySeq(), session.logSize(), gzip(json)));
+                    String.valueOf(state.get("phase")), active, session.activitySeq(), session.logSize(), gzip(json), forge, busy));
+        }
+    }
+
+    /**
+     * Forge's own state of the game, gzipped, if the board still matches {@code json} (null: no check) after it was read (the game runs
+     * on meanwhile; a moment is branched from exactly the board it shows), else null.
+     */
+    private byte[] forgeState(forge.game.Game g, String json) {
+        try {
+            forge.game.GameState gs = new forge.game.GameState();
+            gs.initFromGame(g);
+            String text = gs.toString();
+            if (json == null) return gzip(text);
+            String again = Json.GSON.toJson(StateView.build(g, null, false, session.seatNamesByPlayerId()));
+            return again.equals(json) ? gzip(text) : null;
+        } catch (Throwable t) {
+            return null;
         }
     }
 
@@ -146,6 +207,27 @@ public final class Timeline {
     }
 
     public int size() { synchronized (snaps) { return snaps.size(); } }
+
+    /** Forge's game state at a snapshot (as text), with its turn and step, or null when that moment can't be branched from. */
+    public Map<String, Object> forgeState(int index) {
+        synchronized (snaps) {
+            int k = -1;
+            for (int j = 0; j < snaps.size(); j++) if (snaps.get(j).index == index) { k = j; break; }
+            if (k < 0) return null;
+            // that moment, or else the nearest saved one of the same turn (earlier first)
+            int turn = snaps.get(k).turn;
+            for (int d = 0; d < snaps.size(); d++) {
+                for (int j : new int[]{k - d, k + d}) {
+                    if (j < 0 || j >= snaps.size()) continue;
+                    Snapshot s = snaps.get(j);
+                    if (s.turn != turn || s.forgeGz == null) continue;
+                    return Json.obj("state", gunzip(s.forgeGz), "i", s.index, "turn", s.turn, "phase", s.phase, "active", s.activePlayer, "stack_busy", s.stackBusy);
+                }
+                if (k - d < 0 && k + d >= snaps.size()) break;
+            }
+        }
+        return null;
+    }
 
     private static byte[] gzip(String s) {
         try {

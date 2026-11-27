@@ -63,6 +63,12 @@ public final class Seat {
     private int logCursor = 0;
 
     Seat(GameSession session, int index, Kind kind, DeckImporter.Result deck, String name) {
+        this(session, index, kind, deck, name, null);
+    }
+
+    /** With {@code token}, the seat keeps the token of the same seat in an earlier game (a rematch), so whoever
+     *  played it carries on without joining again. */
+    Seat(GameSession session, int index, Kind kind, DeckImporter.Result deck, String name, String token) {
         this.session = session;
         this.index = index;
         this.kind = kind;
@@ -70,7 +76,7 @@ public final class Seat {
         this.name = name;
         byte[] b = new byte[18];
         RNG.nextBytes(b);
-        this.token = "seat-" + Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+        this.token = token != null ? token : "seat-" + Base64.getUrlEncoder().withoutPadding().encodeToString(b);
         if (kind == Kind.FORGE_AI) joined = true;
     }
 

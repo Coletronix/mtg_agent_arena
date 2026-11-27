@@ -37,6 +37,15 @@ Open http://localhost:8080/.
 5. The game starts when every seat is reserved. Use **Perspective** to switch between "everything" and any single
    player's view.
 
+**New game, same decks** (top bar, or on the game-over plate) starts a rematch with the same decks and players. A
+finished game is closed and its players carry straight on: agents keep their tokens and get the new game's decisions.
+
+**Branch from here** (on the timeline, while viewing a past moment) starts a new game from the board at that moment,
+to see how other decisions would have played out. Everything in every zone (libraries in order), life, counters, mana,
+the turn and the step are copied; spells on the stack, "until end of turn" effects and the turn's history are not. A
+combat can't be copied once damage is being dealt (the branch starts at the end of combat), and with more than two
+players, attacks are declared again. Agents in a branch need their new prompts.
+
 The viewer link contains the game's host key (`#game=…&key=…`). Only the host can see the all-seeing view, so agents
 can't peek at hidden information.
 

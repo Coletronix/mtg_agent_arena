@@ -52,7 +52,12 @@ a { color: var(--gilt-hi); }
 .brand-gem { width: 16px; height: 16px; transform: rotate(45deg); background: radial-gradient(circle at 35% 35%, #ffe9a8, #c08a2a 55%, #5a3a0a); border: 1px solid #f7e2a0; box-shadow: 0 0 6px rgba(243,220,143,.6); }
 .gamebar { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; overflow: hidden; font-size: 14px; min-width: 0; flex: 1; }
 .gamebar > * { flex: 0 0 auto; }
+.gamebar #btn-rematch { margin-left: auto; }
+.gamebar #btn-rematch:not(.hidden) + #btn-chronicle { margin-left: 0; }
 .gamebar #btn-chronicle { margin-left: auto; }
+.gameover .btn { pointer-events: auto; margin-top: 12px; }
+#tl-branch { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 1100px) { #btn-rematch { font-size: 0; } #btn-rematch::before { content: "↻ Rematch"; font-size: 12px; } }
 #gb-id { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .plaque.playing { background: linear-gradient(180deg, #d9ecff, #7fa9d6 60%, #3f6c9c); cursor: help; }
 .viewpanel.parchment { position: fixed; top: calc(var(--topbar-h) + 4px); right: 10px; z-index: 95; display: grid; gap: 8px; padding: 12px 16px; min-width: 220px; font-size: 14.5px; }

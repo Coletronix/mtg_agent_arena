@@ -517,6 +517,7 @@ function narrateLog(e, covered) {
   const t = e.text || "";
   if (e.type === "mana") return null;
   if (e.type === "turn") return { turnHead: plain(t), time: Date.now() };
+  if (e.type === "land" && /^\S.* picked \{/.test(t)) return null; // a mana colour choice, logged as a land play
   const actor = actorOf(t);
   const forge = actor && !covered.has(actor.seat); // this seat's moves are told from the log
   if (e.type === "stack_add" || e.type === "land") {
@@ -1594,7 +1595,7 @@ function renderMine(j) {
   const panel = $("#mine"), body = $("#mine-body");
   const seat = S.p === "all" ? null : parseInt(S.p, 10);
   const token = seat == null ? null : myToken(S.game, seat);
-  if (!token) { panel.classList.add("hidden"); mine = freshMine(null); return; }
+  if (!token) { panel.classList.add("hidden"); mine = freshMine(null); updateJump(); return; }
   panel.classList.remove("hidden");
   const pend = (j.pending_decisions || []).find((p) => p.seat === seat);
   if (!pend) {
@@ -1610,6 +1611,7 @@ function renderMine(j) {
       if (mine.last) body.append(el("div", "lastact", `Your last action: <b>${rich(mine.last)}</b>`));
     }
     if (mine.id !== "none") { mine = freshMine("none"); refreshSelectable(); }
+    updateJump();
     return;
   }
   panel.classList.remove("idle");
@@ -1623,7 +1625,17 @@ function renderMine(j) {
   panel.classList.remove("urgent"); void panel.offsetWidth; panel.classList.add("urgent");
   if (!settings.side) toggleSide(true);
   refreshSelectable();
+  updateJump();
 }
+
+/** On small screens the panel can sit below the fold: offer a button that scrolls to it. */
+function updateJump() {
+  const panel = $("#mine"), btn = $("#jump-mine");
+  const open = !panel.classList.contains("hidden") && !panel.classList.contains("idle");
+  const r = panel.getBoundingClientRect();
+  btn.classList.toggle("show", open && (r.top > innerHeight - 40 || r.bottom < 60));
+}
+window.addEventListener("scroll", () => updateJump(), { passive: true });
 
 function refreshSelectable() {
   for (const [k, e] of els) { e.classList.toggle("selectable", !replay.on && mine.refs.has(k)); e.classList.toggle("chosen", mine.chosen.has(k)); }
@@ -1683,7 +1695,7 @@ async function manaToggle(token) {
   return lab;
 }
 
-const buttonLabel = (t) => plain(t).replace(/^Press /, "").replace(/^['"‘“](.*)['"’”]$/, "$1");
+const buttonLabel = (t) => plain(t).replace(/^Press /, "").replace(/^['"‘“]([^'"’”]*)['"’”]/, "$1");
 
 function buildDecisionUI(d, token) {
   const box = el("div");
@@ -1712,7 +1724,9 @@ function buildDecisionUI(d, token) {
       scroll.append(el("div", "ogroup", esc(title)));
       for (const o of list) {
         const label = o.text.replace(/^Play land /, "Play ").replace(/ for (\{[^ ]+)/, " · $1");
-        const b = el("button", "optbtn", rich(label) + (o.effect && k !== "play_land" ? `<span class="oeff">${rich(shorten(o.effect, 140))}</span>` : ""));
+        const name = (o.text.match(/^(?:Cast|Activate) (.+?) \(c\d+/) || [])[1];
+        const eff = o.effect && k !== "play_land" && !(name && o.effect.startsWith(name + " -")) ? o.effect : "";
+        const b = el("button", "optbtn", rich(label) + (eff ? `<span class="oeff">${rich(shorten(eff, 140))}</span>` : ""));
         if (o.from_zone && o.from_zone !== "hand" && o.from_zone !== "battlefield") b.insertAdjacentHTML("afterbegin", `<span class="okind">from ${esc(o.from_zone.replace(/_/g, " "))}</span>`);
         const run = () => send({ choice: o.id }, o.text);
         b.onclick = run;
@@ -1737,10 +1751,14 @@ function buildDecisionUI(d, token) {
     const single = ents.length > 0 && d.max === 1;
     const count = el("span", "chosen-count");
     const showCount = () => setText(count, `${mine.chosen.size} chosen`);
-    if (ents.length) box.append(el("div", "dhelp", single ? "Click one option (or its glowing card)." : `Choose ${d.min === d.max ? d.min : d.min + " to " + d.max}: click options or the glowing cards, then Confirm.`));
+    const paying = /Pay Mana Cost/i.test(d.prompt || "");
+    if (paying) box.append(el("div", "dhelp", "Click a glowing land or mana source to tap it for mana, or press Auto to let the game pick."));
+    else if (ents.length) box.append(el("div", "dhelp", single ? "Click one option (or its glowing card)." : `Choose ${d.min === d.max ? d.min : d.min + " to " + d.max}: click options or the glowing cards, then Confirm.`));
     for (const o of ents) {
       const b = el("button", "optbtn", rich(o.text));
-      const ref = o.card || o.player || o.stack_item || o.id;
+      // an option whose id is itself a card id stands for that card
+      const cardId = o.card || (/^c\d+$/.test(o.id) ? o.id : null);
+      const ref = cardId || o.player || o.stack_item || o.id;
       const toggle = () => {
         if (single) { send({ choices: [o.id] }, o.text); return; }
         if (mine.chosen.has(o.id)) mine.chosen.delete(o.id); else mine.chosen.add(o.id);
@@ -1749,8 +1767,8 @@ function buildDecisionUI(d, token) {
         showCount();
       };
       b.onclick = toggle;
-      linkHover(b, o.card);
-      addRef(o.card, single ? o.text : "Pick " + plain(o.text), toggle, b);
+      linkHover(b, cardId);
+      addRef(cardId, single ? (/^Pay Mana/i.test(d.prompt.split("|").pop().trim()) ? "Tap " + plain(o.text) + " for mana" : plain(o.text)) : "Pick " + plain(o.text), toggle, b);
       scroll.append(b);
     }
     const acts = el("div", "actions");
@@ -1849,7 +1867,7 @@ function buildDecisionUI(d, token) {
     draw();
     const ok = el("button", "btn primary", "Confirm order");
     ok.onclick = () => send({ order }, "Confirmed the order");
-    box.append(el("div", "dim", esc(d.note || "")), list, ok, err);
+    box.append(el("div", "dhelp", "Use the arrows to put them in order. The first entry is the one the prompt names first (for example the top card, or the one that resolves first)."), list, ok, err);
     return box;
   } else if (d.type === "text") {
     const inp = el("input"); inp.type = "text";
@@ -1875,6 +1893,7 @@ function toggleSide(force) {
 }
 
 function initControls() {
+  $("#jump-mine").onclick = () => $("#mine").scrollIntoView({ behavior: "smooth", block: "start" });
   $("#pace").value = settings.pace;
   $("#cardsize").value = settings.size;
   $("#opt-images").checked = settings.images;
@@ -1908,6 +1927,9 @@ function initControls() {
 
 initControls();
 timelineUI.init();
+// arrows follow their cards when the layout settles (web fonts, images, scrolling panels)
+setInterval(() => { if (S.shown && !document.hidden) drawArrows(S.shown); }, 1000);
+document.fonts?.ready.then(() => { if (S.shown) renderBoard(S.shown, { animate: false }); });
 initLobby();
 refreshGames();
 window.addEventListener("hashchange", showRoute);

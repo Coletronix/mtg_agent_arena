@@ -172,7 +172,7 @@ public class AgentGuiGame extends AbstractGuiGame {
             for (Card c : untapped) if (c.isTapped()) tapped.add(c.getName() + " (" + Ids.card(c.getView()) + ")");
             String what = Decision.withCardIds(stripLines(promptText));
             String text = tapped.isEmpty() ? "Paid mana automatically for: " + what
-                    : "Auto-tapped " + String.join(", ", tapped) + " to pay mana";
+                    : "auto-tapped " + String.join(", ", tapped) + " to pay mana";
             if (seat.kind == Seat.Kind.HUMAN) seat.session.auto(seat, text); else seat.session.autoQuiet(seat, text);
             return;
         }

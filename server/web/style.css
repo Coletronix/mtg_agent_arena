@@ -290,8 +290,8 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 }
 .card .face img, .face img.art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .card.tapped .face { --rot: 90deg; }
-.seat.bottom .card.attacking .face { --lift: calc(var(--ch) * -.16); }
-.seat.top .card.attacking .face { --lift: calc(var(--ch) * .16); }
+.seat.bottom .card.attacking { --lift: calc(var(--ch) * -.16); }
+.seat.top .card.attacking { --lift: calc(var(--ch) * .16); }
 .card.attacking .face { box-shadow: 0 0 0 2px var(--atk), 0 0 16px 3px rgba(224,64,47,.85); }
 .card.blocking .face { box-shadow: 0 0 0 2px var(--blk), 0 0 16px 3px rgba(91,155,224,.85); }
 .card.sick .face img, .card.sick .face .frame { filter: saturate(.45) brightness(.72); }
@@ -307,10 +307,12 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .card.grouped { margin-left: calc(var(--cw) * -.74); }
 .card.tapped.grouped { margin-left: calc(var(--ch) * -.80); }
 .card.attached { margin-left: calc(var(--cw) * -.78); z-index: 0; }
-.card.attached .face { --lift: calc(var(--ch) * -.13); }
-.seat.top .card.attached .face { --lift: calc(var(--ch) * .13); }
+.card.attached { --lift: calc(var(--ch) * -.13); }
+.seat.top .card.attached { --lift: calc(var(--ch) * .13); }
 .card.hostc { z-index: 2; }
-.badges { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.badges { position: absolute; inset: 0; pointer-events: none; z-index: 4; transform: translateY(var(--lift, 0px)); transition: transform .5s cubic-bezier(.3,.75,.25,1); }
+/* attacking creatures step forward over the step strip rather than under it */
+.card.attacking, .card.blocking { z-index: 3; }
 .b-pt { position: absolute; right: 2px; bottom: 2px; font-family: var(--title); font-weight: 900; font-size: max(10px, calc(var(--cw) * .15)); color: #fff; padding: 0 4px; border-radius: 3px;
   background: linear-gradient(180deg, #3c2a14, #130b04); border: 1px solid var(--gilt); text-shadow: 0 1px 0 #000; }
 .b-pt.up { color: #b9f5a6; } .b-pt.down { color: #ffb3a6; }
@@ -324,7 +326,7 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .card.selectable .face { box-shadow: 0 0 0 3px var(--gilt-hi), 0 0 14px rgba(243,220,143,.8); cursor: pointer; }
 .card.selectable { cursor: pointer; }
 .card.selectable:hover { z-index: 15; }
-.card.selectable:hover .face { --lift: -6px; }
+.card.selectable:hover { --lift: -6px; }
 .card.chosen .face { box-shadow: 0 0 0 3px #8ff09a, 0 0 18px #8ff09a !important; }
 
 /* cards without art: a hand-drawn frame in the card's colours */
@@ -353,8 +355,8 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .hand-cards { display: flex; align-items: flex-end; justify-content: center; min-width: 0; position: relative; }
 .a-hand .card { --cw: var(--hcw); --ch: var(--hch); }
 .a-hand .card:hover { z-index: 30; }
-.seat.bottom .a-hand .card:hover .face { --lift: calc(var(--hch) * -.22); }
-.seat.top .a-hand .card:hover .face { --lift: calc(var(--hch) * .22); }
+.seat.bottom .a-hand .card:hover { --lift: calc(var(--hch) * -.22); }
+.seat.top .a-hand .card:hover { --lift: calc(var(--hch) * .22); }
 .handcount { font-family: var(--title); font-size: 11px; color: var(--gilt-hi); margin: 0 8px; white-space: nowrap; align-self: center; }
 
 /* ------------------------------------------------------------------ the stack */
@@ -521,10 +523,20 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .key { display: inline-block; width: 22px; height: 5px; vertical-align: middle; border-radius: 3px; }
 .key.atk { background: var(--atk); } .key.blk { background: var(--blk); } .key.tgt { background: repeating-linear-gradient(90deg, var(--tgt) 0 6px, transparent 6px 9px); }
 
+.jump-mine { position: fixed; left: 50%; top: calc(var(--topbar-h) + 10px); transform: translateX(-50%); z-index: 85; display: none; box-shadow: 0 4px 14px rgba(0,0,0,.6); }
 @media (max-width: 1000px) {
+  /* small screens: the page scrolls, so the table keeps a playable size and the panel shows in full */
   :root { --side-w: 0px; }
-  .game { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) 42vh; }
-  .side { border-left: none; border-top: 1px solid var(--gilt-lo); }
+  body.ingame { overflow-y: auto; }
+  .game { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; }
+  .game.noside { grid-template-columns: 1fr; }
+  .tablewrap { height: max(560px, calc(100vh - var(--topbar-h))); }
+  .side { border-left: none; border-top: 1px solid var(--gilt-lo); overflow: visible; }
+  .mine { max-height: none; }
+  #mine-body { overflow: visible; }
+  .waiting { max-height: none; }
+  .chronicle { flex: none; height: 380px; }
+  .jump-mine.show { display: inline-block; }
 }
 @media (prefers-reduced-motion: reduce) {
   .card, .card .face, .banner, .speech { transition: none !important; animation: none !important; }

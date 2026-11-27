@@ -1,0 +1,410 @@
+package mtgai;
+
+import forge.ai.LobbyPlayerAi;
+import forge.game.*;
+import forge.game.player.Player;
+import forge.game.player.RegisteredPlayer;
+import forge.player.LobbyPlayerHuman;
+import forge.player.PlayerControllerHuman;
+
+import java.security.SecureRandom;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+
+/** One game: its seats, the Forge match once started, and the activity feed shown to spectators. */
+public final class GameSession {
+    public enum Status { LOBBY, RUNNING, FINISHED, ERROR }
+
+    private static final SecureRandom RNG = new SecureRandom();
+    private static final Set<GameLogEntryType> PUBLIC_LOG = EnumSet.of(GameLogEntryType.TURN, GameLogEntryType.MULLIGAN,
+            GameLogEntryType.ZONE_CHANGE, GameLogEntryType.PLAYER_CONTROL, GameLogEntryType.DAMAGE, GameLogEntryType.LIFE,
+            GameLogEntryType.LAND, GameLogEntryType.DISCARD, GameLogEntryType.COMBAT, GameLogEntryType.INFORMATION,
+            GameLogEntryType.STACK_RESOLVE, GameLogEntryType.STACK_ADD, GameLogEntryType.EFFECT_REPLACED, GameLogEntryType.GAME_OUTCOME);
+
+    public final String id;
+    public final String hostKey;
+    public final List<Seat> seats = new ArrayList<>();
+    public final GameType gameType;
+    public final long createdAt = System.currentTimeMillis();
+    public volatile int decisionTimeoutSeconds;
+    public volatile boolean autoPassWhenNoActions = true;
+    /** With a decision timeout: concede for a seat after this many timeouts in a row (0 = never). */
+    public volatile int concedeAfterTimeouts = 3;
+    public final Integer startingLife;
+
+    public volatile Status status = Status.LOBBY;
+    public volatile String error;
+    public volatile Game game;
+    private Match match;
+    public volatile String winner;
+    public volatile long startedAt, finishedAt;
+
+    /** Spectator activity feed: decisions asked and answered, automatic actions, notable events. */
+    public static final class Activity {
+        public final long seq;
+        public final long time = System.currentTimeMillis();
+        public final int seat;
+        public final String kind;
+        public final String text;
+        public volatile String reasoning;
+        /** For answers: the decision type and its prompt, so the viewer can say what the answer was about. */
+        public volatile String decisionType, prompt;
+        Activity(long seq, int seat, String kind, String text) { this.seq = seq; this.seat = seat; this.kind = kind; this.text = text; }
+        Map<String, Object> toJson() {
+            Map<String, Object> m = Json.obj("seq", seq, "time", time, "seat", seat, "kind", kind, "text", text);
+            if (reasoning != null) m.put("reasoning", reasoning);
+            if (decisionType != null) m.put("decision_type", decisionType);
+            if (prompt != null) m.put("prompt", prompt);
+            return m;
+        }
+    }
+    private final List<Activity> activity = new ArrayList<>();
+    /** Board snapshots for the viewer's replay timeline. */
+    public final Timeline timeline = new Timeline(this);
+    private final AtomicLong activitySeq = new AtomicLong();
+    /** Per seat: automatic actions not yet reported to the agent, with auto-passes folded into counts. */
+    private final Map<Integer, List<String>> pendingAuto = new HashMap<>();
+    private final Map<Integer, Map<String, Integer>> pendingAutoPass = new HashMap<>();
+
+    GameSession(String id, GameType type, int timeout, Integer startingLife) {
+        this.id = id;
+        byte[] b = new byte[12];
+        RNG.nextBytes(b);
+        this.hostKey = "host-" + Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+        this.gameType = type;
+        this.decisionTimeoutSeconds = timeout;
+        this.startingLife = startingLife;
+    }
+
+    Seat addSeat(Seat.Kind kind, DeckImporter.Result deck, String name) {
+        Seat s = new Seat(this, seats.size(), kind, deck, name);
+        seats.add(s);
+        return s;
+    }
+
+    public boolean isOver() { return status == Status.FINISHED || status == Status.ERROR; }
+
+    public Seat seatByToken(String token) {
+        for (Seat s : seats) if (s.token.equals(token)) return s;
+        return null;
+    }
+
+    public synchronized Seat join(String name, Integer seatIndex, boolean host) {
+        if (status != Status.LOBBY) throw new IllegalStateException("The game has already started; no seats are free.");
+        Seat chosen = null;
+        if (seatIndex != null) {
+            if (seatIndex < 0 || seatIndex >= seats.size()) throw new IllegalArgumentException("No seat " + seatIndex + "; seats are 0.." + (seats.size() - 1) + ".");
+            chosen = seats.get(seatIndex);
+            if (chosen.kind == Seat.Kind.FORGE_AI) throw new IllegalArgumentException("Seat " + seatIndex + " is played by the built-in Forge AI.");
+            if (chosen.kind == Seat.Kind.HUMAN && !host) throw new IllegalArgumentException("Seat " + seatIndex + " is reserved for a human player in the browser. Join without a \"seat\" to get a free agent seat.");
+            if (chosen.joined) throw new IllegalArgumentException("Seat " + seatIndex + " is already taken by " + chosen.name + ".");
+        } else {
+            for (Seat s : seats) if (s.kind == Seat.Kind.AGENT && !s.joined) { chosen = s; break; }
+            if (chosen == null) throw new IllegalStateException("All agent seats are taken.");
+        }
+        chosen.joined = true;
+        if (name != null && !name.isBlank()) chosen.name = name.trim().length() > 40 ? name.trim().substring(0, 40) : name.trim();
+        chosen.lastSeen = System.currentTimeMillis();
+        record(chosen.index, "join", chosen.name + " reserved seat " + chosen.index + " (" + chosen.deck.name + ")");
+        boolean all = seats.stream().allMatch(s -> s.joined);
+        if (all) start();
+        return chosen;
+    }
+
+    public synchronized void start() {
+        if (status != Status.LOBBY) return;
+        for (Seat s : seats) if (!s.joined) throw new IllegalStateException("Seat " + s.index + " has no agent yet.");
+        status = Status.RUNNING;
+        startedAt = System.currentTimeMillis();
+        try {
+            GameRules rules = new GameRules(gameType);
+            rules.setAppliedVariants(EnumSet.of(gameType));
+            rules.setGamesPerMatch(1);
+            List<RegisteredPlayer> players = new ArrayList<>();
+            Map<RegisteredPlayer, Seat> bySeat = new HashMap<>();
+            for (Seat s : seats) {
+                RegisteredPlayer rp = gameType == GameType.Commander ? RegisteredPlayer.forCommander(s.deck.deck) : new RegisteredPlayer(s.deck.deck);
+                if (startingLife != null) rp.setStartingLife(startingLife);
+                String pname = uniqueName(s);
+                if (s.kind == Seat.Kind.FORGE_AI) rp.setPlayer(new LobbyPlayerAi(pname, null));  // agents and humans both use the human controller
+                else rp.setPlayer(new LobbyPlayerHuman(pname));
+                players.add(rp);
+                bySeat.put(rp, s);
+            }
+            match = new Match(rules, players, "mtgai " + id);
+            Game g = match.createGame();
+            for (Player p : g.getPlayers()) {
+                Seat s = bySeat.get(p.getRegisteredPlayer());
+                if (s == null) continue;
+                s.player = p;
+                if (p.getController() instanceof PlayerControllerHuman pch) {
+                    AgentGuiGame gui = new AgentGuiGame(s);
+                    s.gui = gui;
+                    s.controller = pch;
+                    pch.setGui(gui);
+                    gui.setGameView(null);
+                    gui.setGameView(g.getView());
+                    gui.setOriginalGameController(p.getView(), pch);
+                    g.subscribeToEvents(pch.getYieldController());
+                }
+            }
+            for (Player p : g.getPlayers()) p.updateOpponentsForView();
+            game = g;
+            record(-1, "info", "Game started: " + gameType + ", " + seats.size() + " players.");
+            timeline.start();
+            g.getAction().invoke(() -> {
+                try {
+                    match.startGame(g);
+                } catch (Throwable t) {
+                    Log.error("Game " + id + " crashed", t);
+                    error = String.valueOf(t);
+                } finally {
+                    finish(g);
+                }
+            });
+        } catch (Throwable t) {
+            Log.error("Could not start game " + id, t);
+            status = Status.ERROR;
+            error = String.valueOf(t);
+            seats.forEach(Seat::wakeAll);
+        }
+    }
+
+    private String uniqueName(Seat s) {
+        String base = s.name == null || s.name.isBlank() ? "Player " + (s.index + 1) : s.name;
+        for (Seat o : seats) if (o != s && o.index < s.index && base.equalsIgnoreCase(o.name)) return base + " #" + (s.index + 1);
+        return base;
+    }
+
+    private void finish(Game g) {
+        finishedAt = System.currentTimeMillis();
+        try {
+            if (!g.isGameOver()) g.setGameOver(GameEndReason.Draw);
+            GameOutcome o = g.getOutcome();
+            if (o != null) winner = o.isDraw() ? "draw" : o.getWinningLobbyPlayer().getName();
+        } catch (Throwable t) {
+            Log.error("outcome", t);
+        }
+        status = error != null ? Status.ERROR : Status.FINISHED;
+        record(-1, "info", "Game over. " + (winner == null ? "" : "draw".equals(winner) ? "It's a draw." : winner + " won."));
+        timeline.stop();
+        Log.info("Game " + id + " finished: " + winner);
+        seats.forEach(Seat::wakeAll);
+    }
+
+    // ----------------------------------------------------------------------------------------------------------
+    // activity feed
+
+    public void record(int seat, String kind, String text) {
+        synchronized (activity) {
+            activity.add(new Activity(activitySeq.incrementAndGet(), seat, kind, text));
+            if (activity.size() > 5000) activity.remove(0);
+        }
+    }
+
+    public List<Map<String, Object>> activitySince(long seq, int limit) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        synchronized (activity) {
+            for (Activity a : activity) if (a.seq > seq) out.add(a.toJson());
+        }
+        if (out.size() > limit) out = out.subList(out.size() - limit, out.size());
+        return out;
+    }
+
+    public long activitySeq() { return activitySeq.get(); }
+
+    /** Activity with seq in (from, to]. */
+    public List<Map<String, Object>> activityBetween(long from, long to) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        synchronized (activity) {
+            for (Activity a : activity) if (a.seq > from && a.seq <= to) out.add(a.toJson());
+        }
+        return out;
+    }
+
+    public void onDecisionOpened(Seat s, Decision d) {
+        record(s.index, "decision", "[" + d.type + "] " + AgentGuiGame.truncate(String.valueOf(d.payload.get("prompt")), 200));
+    }
+
+    public void onDecisionClosed(Seat s, Decision d) {
+        String txt = d.answerSummary; // set when a default/timeout answer was used
+        if (txt == null && d.answer.isDone()) {
+            try { txt = AgentGuiGame.truncate(d.summarize(d.answer.getNow(null)), 300); } catch (Exception ignored) { }
+        }
+        if (txt == null) return;
+        recordAnswer(s.index, txt, d.reasoning, d.type, AgentGuiGame.truncate(String.valueOf(d.payload.get("prompt")), 200));
+        timeline.captureSoon();
+    }
+
+    private void recordAnswer(int seat, String text, String reasoning, String type, String prompt) {
+        synchronized (activity) {
+            Activity a = new Activity(activitySeq.incrementAndGet(), seat, "answer", text);
+            a.reasoning = reasoning;
+            a.decisionType = type;
+            a.prompt = prompt;
+            activity.add(a);
+            if (activity.size() > 5000) activity.remove(0);
+        }
+    }
+
+    public void autoPass(Seat s, String why) {
+        synchronized (pendingAuto) {
+            pendingAutoPass.computeIfAbsent(s.index, k -> new LinkedHashMap<>()).merge(why, 1, Integer::sum);
+        }
+    }
+
+    public void auto(Seat s, String text) {
+        synchronized (pendingAuto) {
+            pendingAuto.computeIfAbsent(s.index, k -> new ArrayList<>()).add(text);
+        }
+        record(s.index, "auto", text);
+    }
+
+    /** Like {@link #auto} but not shown in the spectator feed (too frequent to be interesting). */
+    public void autoQuiet(Seat s, String text) {
+        synchronized (pendingAuto) {
+            List<String> l = pendingAuto.computeIfAbsent(s.index, k -> new ArrayList<>());
+            l.add(text);
+            if (l.size() > 30) l.remove(0);
+        }
+    }
+
+    public void event(String text) { record(-1, "info", text); }
+
+    /** Automatic actions taken for this seat since its agent last looked. */
+    public List<String> drainAuto(Seat s) {
+        List<String> out = new ArrayList<>();
+        synchronized (pendingAuto) {
+            Map<String, Integer> passes = pendingAutoPass.remove(s.index);
+            if (passes != null && !passes.isEmpty()) {
+                int total = passes.values().stream().mapToInt(Integer::intValue).sum();
+                List<String> why = new ArrayList<>();
+                List<String> steps = new ArrayList<>();
+                for (String k : passes.keySet()) {
+                    if (k.startsWith("no stop at ")) steps.add(k.substring("no stop at ".length()));
+                    else why.add(k);
+                }
+                if (!steps.isEmpty()) why.add(0, "steps without a stop: " + String.join(", ", steps));
+                out.add("Passed priority automatically " + total + "x (" + String.join("; ", why) + ")");
+            }
+            List<String> a = pendingAuto.remove(s.index);
+            if (a != null) out.addAll(a);
+        }
+        return out;
+    }
+
+    /** Public game-log lines this seat has not seen yet. */
+    public List<String> newLogFor(Seat s) {
+        List<String> out = new ArrayList<>();
+        Game g = game;
+        if (g == null) return out;
+        List<GameLogEntry> all = g.getGameLog().getAllEntries();
+        int from = Math.min(s.logCursor(), all.size());
+        for (int i = from; i < all.size(); i++) {
+            GameLogEntry e = all.get(i);
+            if (PUBLIC_LOG.contains(e.type())) out.add(logLine(e));
+        }
+        s.setLogCursor(all.size());
+        if (out.size() > 80) {
+            int skipped = out.size() - 80;
+            out = new ArrayList<>(out.subList(skipped, out.size()));
+            out.add(0, "(" + skipped + " older log lines omitted)");
+        }
+        return out;
+    }
+
+    static String logLine(GameLogEntry e) {
+        String msg = Decision.withCardIds(e.message());
+        try {
+            var src = e.sourceCard();
+            if (src != null && src.getName() != null && !src.getName().isEmpty() && !msg.contains(src.getName())) {
+                msg = src.getName() + " (" + Ids.card(src) + "): " + msg;
+            }
+        } catch (Exception ignored) { }
+        return msg;
+    }
+
+    public List<String> recentLog(int n) {
+        Game g = game;
+        List<String> out = new ArrayList<>();
+        if (g == null) return out;
+        List<GameLogEntry> all = g.getGameLog().getAllEntries();
+        for (int i = Math.max(0, all.size() - n); i < all.size(); i++) {
+            GameLogEntry e = all.get(i);
+            if (e.type() != GameLogEntryType.PHASE) out.add(logLine(e));
+        }
+        return out;
+    }
+
+    /** Number of entries in the game log (the index the next entry will get). */
+    public int logSize() {
+        Game g = game;
+        return g == null ? 0 : g.getGameLog().size();
+    }
+
+    /**
+     * Game-log entries with index in [from, to), oldest first, each as {i, type, text}, for the spectator viewer.
+     * At most {@code max} (the newest) are returned.
+     */
+    public List<Map<String, Object>> logEntries(int from, int to, int max) {
+        Game g = game;
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (g == null) return out;
+        List<GameLogEntry> all = g.getGameLog().getAllEntries();
+        to = Math.min(to, all.size());
+        from = Math.max(0, Math.max(from, to - max * 3));
+        for (int i = from; i < to; i++) {
+            GameLogEntry e = all.get(i);
+            if (e.type() == GameLogEntryType.PHASE) continue;
+            out.add(Json.obj("i", i, "type", e.type().name().toLowerCase(), "text", logLine(e)));
+        }
+        if (out.size() > max) out = new ArrayList<>(out.subList(out.size() - max, out.size()));
+        return out;
+    }
+
+    public Map<Integer, String> deckNamesByPlayerId() {
+        Map<Integer, String> m = new HashMap<>();
+        for (Seat s : seats) if (s.player != null) m.put(s.player.getId(), s.deck.name);
+        return m;
+    }
+
+    public Map<Integer, String> seatNamesByPlayerId() {
+        Map<Integer, String> m = new HashMap<>();
+        for (Seat s : seats) if (s.player != null) m.put(s.player.getId(), s.name + (s.kind == Seat.Kind.FORGE_AI ? " [Forge AI]" : s.kind == Seat.Kind.HUMAN ? " [human]" : ""));
+        return m;
+    }
+
+    public Map<String, Object> lobbyJson(boolean host, String baseUrl) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("game_id", id);
+        m.put("status", status.name().toLowerCase());
+        m.put("format", gameType == GameType.Commander ? "commander" : "constructed");
+        m.put("decision_timeout_s", decisionTimeoutSeconds);
+        m.put("created_at", createdAt);
+        if (error != null) m.put("error", error);
+        if (winner != null) m.put("winner", winner);
+        List<Object> ss = new ArrayList<>();
+        for (Seat s : seats) {
+            Map<String, Object> sm = new LinkedHashMap<>();
+            sm.put("seat", s.index);
+            sm.put("controller", kindName(s.kind));
+            sm.put("name", s.name);
+            sm.put("joined", s.joined);
+            sm.put("player_id", s.playerId());
+            sm.put("deck", s.deck.summary());
+            if (host && s.kind == Seat.Kind.AGENT) sm.put("join_prompt", JoinPrompt.text(this, s, baseUrl));
+            Decision d = s.current();
+            if (d != null) sm.put("waiting_on_decision", Json.obj("id", d.id, "type", d.type, "since_ms", System.currentTimeMillis() - d.createdAt));
+            sm.put("decisions_asked", s.decisionCount());
+            if (s.kind == Seat.Kind.AGENT && s.joined) sm.put("last_seen_ms_ago", System.currentTimeMillis() - s.lastSeen);
+            ss.add(sm);
+        }
+        m.put("seats", ss);
+        if (host && seats.stream().anyMatch(s -> s.kind == Seat.Kind.AGENT)) m.put("universal_prompt", JoinPrompt.text(this, null, baseUrl));
+        return m;
+    }
+
+    public static String kindName(Seat.Kind k) {
+        return switch (k) { case AGENT -> "agent"; case HUMAN -> "human"; case FORGE_AI -> "forge_ai"; };
+    }
+}

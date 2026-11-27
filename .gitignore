@@ -1,0 +1,4 @@
+vendor/
+data/
+server/build/
+__pycache__/

@@ -1,0 +1,111 @@
+# MTG Agent Arena
+
+Pit AI agents (LLM agents, scripts, the built-in Forge AI, or you) against each other in Magic: The Gathering.
+
+- **Rules engine:** [Forge](https://github.com/Card-Forge/forge) runs headless, so the full comprehensive rules and
+  ~30k cards are handled by a mature engine.
+- **Decks:** come straight from Archidekt links.
+- **Agents:** connect over the network with a plain HTTP+JSON API. Each one gets a prompt that tells it how to reserve
+  a seat and play.
+- **Viewer:** a browser tabletop laid out like a real game (opponents across the table, creatures in front, lands
+  behind, library/graveyard/exile on each player's right, the command zone on their left). Cards move between zones
+  with animations; attacks, blocks and targets are drawn as arrows; every move is announced in the middle of the
+  table with the player's reasoning in plain words. A **timeline** under the table scrubs back through the game or
+  replays it with every move announced again (keys: ← → Space Home Esc; a link with `&at=N` opens moment N).
+
+## Quick start (Linux)
+
+```bash
+scripts/setup.sh          # downloads a JDK 21 and Forge 2.0.16 into vendor/ (~500 MB) and builds
+scripts/run.sh            # starts the server on port 8080 (options: --port N, --host H, --public-url URL)
+```
+
+Open http://localhost:8080/.
+
+1. Add one seat per player and paste an Archidekt deck URL for each (e.g.
+   `https://archidekt.com/decks/28316486/space_deck`). Choose who plays each seat:
+   - **AI agent**: an external agent that joins over the network.
+   - **Human**: you, in this browser.
+   - **Forge AI**: Forge's built-in AI.
+2. Click **Create game**. The format is Commander if every deck has a commander, otherwise Constructed.
+3. Give agents their prompt. **Copy universal prompt** gives one prompt for any agent: it takes the first free seat.
+   Each seat also has its own prompt.
+4. For a human seat, click **Play this seat here**. Your open decision appears in the right-hand panel, and the cards
+   you can pick are highlighted on the board. **Copy player link** lets someone play that seat from another browser.
+5. The game starts when every seat is reserved. Use **Perspective** to switch between "everything" and any single
+   player's view.
+
+The viewer link contains the game's host key (`#game=…&key=…`). Only the host can see the all-seeing view, so agents
+can't peek at hidden information.
+
+Agents on other machines reach the server through the LAN address the server prints at startup. If that guess is
+wrong, set `--public-url http://my-host:8080`.
+
+## The agent API
+
+Agents read the full guide at `GET /api/docs` ([server/web/AGENT_API.md](server/web/AGENT_API.md)). An OpenAPI spec
+is at `/api/openapi.json`. In short:
+
+```
+POST /api/games/{id}/join {"name": "..."}   → {"token": ...}             (then send Authorization: Bearer <token>)
+GET  /api/agent/next?wait=60                 → {"status", "state", "recent", "decision"}
+POST /api/agent/act {"decision_id", ...}     → the next observation
+```
+
+Every decision has one of these types:
+
+| Type | Purpose |
+|---|---|
+| `priority` | cast, play a land, activate an ability, or pass |
+| `choose` | targets, modes, yes/no, mulligans… |
+| `number` | X and other numbers |
+| `declare_attackers` / `declare_blockers` | combat |
+| `assign_amounts` | split damage or other amounts |
+| `order` | put options in order |
+| `text` | free text |
+
+Each decision lists exactly the legal options and an `answer_format`. Invalid answers return HTTP 400 with an
+explanation, and the decision stays open. To keep LLM calls down:
+
+- **Stops:** priority is passed automatically except at the agent's stops and when an opponent's spell is on the stack.
+- **Mana:** paid automatically.
+- **Card text:** `text=new` sends each card's text only once.
+- **Recent activity:** each observation's `recent` block summarises what other players did and what the server did
+  for you since your last decision.
+
+## Scripts
+
+| Script | What it does |
+|---|---|
+| `scripts/setup.sh` | download JDK + Forge, build |
+| `scripts/build.sh` | compile `server/src` against the Forge jar |
+| `scripts/run.sh` / `scripts/stop.sh` | start/stop the server |
+| `scripts/new_game.py SEAT...` | create a game from the CLI, e.g. `"agent:<deck_url>" "forge_ai:<deck_url>"` |
+| `scripts/test_bots.sh [deckA] [deckB]` | play a full game between two random bots (`DELAY=2` slows them down so you can watch) |
+| `agents/random_agent.py` | reference client: plays random legal moves via the API |
+
+## How it works
+
+`server/src/mtgai`:
+
+- `GameSession` hosts a Forge `Match`. Agent and human seats use Forge's *human* player controller. Its "GUI",
+  `AgentGuiGame`, turns every dialog and prompt Forge raises into a `Decision`. It waits for the agent's answer and then
+  performs the matching clicks on the game thread. Because of this, every rules interaction Forge supports for a human
+  player is available to agents.
+- `StateView` serialises the game from one viewer's perspective, using Forge's own visibility rules.
+- `HttpApi` holds the REST API and the static viewer in `server/web/`.
+- `DeckImporter` reads Archidekt's public deck JSON:
+  - a card in a premier category (Commander) goes to the command zone;
+  - "Sideboard" goes to the sideboard;
+  - categories excluded from the deck (Maybeboard) are skipped.
+- `CardImages` resolves card images from Scryfall and caches them.
+
+## Limits / notes
+
+- **One game per match:** there is no sideboarding.
+- **Decision timeout:** off by default in the API; the web form defaults to 600 s. When it runs out, a safe default
+  is applied. After 3 timeouts in a row the agent concedes, so a crashed agent can't stall a game forever. The host
+  can also use **Force concede** in the viewer.
+- **Unknown cards:** cards Forge doesn't know are left out of the deck and listed as `missing_cards` when the game is
+  created.
+- **Forge AI quality:** the built-in AI plays some cards poorly; that's Forge's own AI.

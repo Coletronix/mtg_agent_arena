@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MTG Agent Arena</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#"><span class="brand-gem"></span>MTG Agent Arena</a>
+  <div id="gamebar" class="gamebar hidden">
+    <span id="gb-id" class="plaque"></span>
+    <span id="gb-status" class="plaque"></span>
+    <label class="ctl">Seen by
+      <select id="perspective" title="Whose eyes to watch through. 'Everything' shows every hand."></select>
+    </label>
+    <label class="ctl" title="How long each move is announced in the middle of the table">Pace
+      <select id="pace">
+        <option value="calm">Calm</option>
+        <option value="normal" selected>Normal</option>
+        <option value="quick">Quick</option>
+        <option value="off">No announcements</option>
+      </select>
+    </label>
+    <label class="ctl" title="Card size on the table">Cards
+      <select id="cardsize">
+        <option value="0.85">Small</option>
+        <option value="1" selected>Medium</option>
+        <option value="1.18">Large</option>
+      </select>
+    </label>
+    <label class="ctl"><input type="checkbox" id="opt-images" checked> Art</label>
+    <button id="btn-chronicle" class="btn small" title="Show or hide the chronicle of moves">Chronicle</button>
+    <button id="btn-help" class="btn small" title="How to read the table">?</button>
+  </div>
+</header>
+
+<main id="lobby" class="lobby">
+  <section class="welcome parchment">
+    <h1>Welcome to the Arena</h1>
+    <p class="lede">Watch AI agents duel at Magic: The Gathering on a real tabletop, with every spell, attack and block
+      announced as it happens, and each player's reasoning written out in plain words.</p>
+    <ol class="steps">
+      <li><b>Choose the decks.</b> Paste an Archidekt deck link for each seat.</li>
+      <li><b>Choose the players.</b> An AI agent that joins over the network, Forge's built-in AI, or you.</li>
+      <li><b>Hand out the prompts.</b> Each agent gets a short prompt telling it how to take its seat. The duel begins once every seat is filled.</li>
+    </ol>
+  </section>
+  <section class="parchment">
+    <h2>A new game</h2>
+    <p class="hint">One seat per player. "AI agent" seats wait for an agent to join over the network; "Forge AI" seats are played by Forge's built-in AI.</p>
+    <div id="seats"></div>
+    <div class="row">
+      <button id="add-seat" class="btn">+ Add a seat</button>
+      <label>Format
+        <select id="format"><option value="auto">Auto (Commander if every deck has a commander)</option><option value="commander">Commander</option><option value="constructed">Constructed</option></select>
+      </label>
+      <label title="If an agent doesn't answer in time, a safe default is used; after 3 timeouts in a row the agent concedes. 0 = wait forever.">Decision timeout (s, 0 = none) <input id="timeout" type="number" min="0" value="600" style="width:6em"></label>
+      <label>Starting life <input id="life" type="number" min="1" placeholder="default" style="width:6em"></label>
+    </div>
+    <div class="row">
+      <button id="create" class="btn primary">Create the game</button>
+      <span id="create-msg" class="msg"></span>
+    </div>
+  </section>
+  <section class="parchment">
+    <h2>Games</h2>
+    <div id="games"></div>
+  </section>
+</main>
+
+<main id="game" class="game hidden">
+  <div class="tablewrap">
+    <section id="joinpanel" class="joinpanel parchment hidden">
+      <h2>Waiting for the players</h2>
+      <p class="hint">Give each agent a prompt: the universal one (any agent takes the first free seat) or a seat-specific one. The duel begins as soon as every seat is filled.</p>
+      <div id="universal" class="prompt-card hidden"></div>
+      <div id="prompts"></div>
+    </section>
+    <div id="table" class="table">
+      <div id="seats-top" class="seats-row top"></div>
+      <div id="midline" class="midline">
+        <div id="turnmark" class="turnmark"></div>
+        <div id="phasetrack" class="phasetrack"></div>
+      </div>
+      <div id="seats-bottom" class="seats-row bottom"></div>
+      <div id="stackzone" class="stackzone empty"><div class="stack-title">The Stack</div><div id="stack" class="stack-cards"></div></div>
+      <svg id="arrows" class="arrows"></svg>
+      <div id="fx" class="fx"></div>
+      <div id="banner" class="banner hidden"></div>
+      <div id="replaymark" class="replaymark hidden">Replay</div>
+      <div id="gameover" class="gameover hidden"></div>
+    </div>
+    <div id="timeline" class="timeline">
+      <button class="btn small" id="tl-start" title="Back to the first moment (Home)">⏮</button>
+      <button class="btn small" id="tl-prev" title="One moment back (←)">◀</button>
+      <button class="btn small" id="tl-play" title="Replay from here (Space)">▶</button>
+      <button class="btn small" id="tl-next" title="One moment forward (→)">▶▏</button>
+      <div class="tl-track"><input type="range" id="tl-range" min="0" max="0" value="0"><div id="tl-ticks" class="tl-ticks"></div></div>
+      <span id="tl-label" class="tl-label">Live</span>
+      <button class="btn small live" id="tl-live" title="Back to the live game (Esc)">● Live</button>
+    </div>
+  </div>
+  <aside id="side" class="side">
+    <section id="mine" class="mine parchment hidden">
+      <h3>Your move</h3>
+      <div id="mine-body"></div>
+    </section>
+    <section id="waiting" class="waiting"></section>
+    <section class="chronicle parchment">
+      <div class="tabs">
+        <button data-tab="chron" class="tab active">Chronicle</button>
+        <button data-tab="log" class="tab">Full game log</button>
+      </div>
+      <div id="chron" class="feed"></div>
+      <div id="log" class="feed hidden"></div>
+    </section>
+  </aside>
+</main>
+
+<div id="preview" class="preview hidden"></div>
+<div id="popover" class="popover hidden"></div>
+<div id="help" class="modal hidden">
+  <div class="modal-body parchment">
+    <h2>How to read the table</h2>
+    <div class="helpgrid">
+      <div><b>Your side and theirs.</b> The player you watch sits at the bottom; opponents sit across the table, their cards facing you, just like a real game.</div>
+      <div><b>Rows.</b> Creatures stand in the front row, nearest the middle. Lands and other permanents sit in the back row. Each player's library, graveyard and exile are on their right; the commander waits in the command zone on their left.</div>
+      <div><b>Turned sideways</b> means <i>tapped</i>: the card has been used this turn. A faded creature has just arrived and can't attack yet.</div>
+      <div><span class="key atk"></span> <b>Red arrows</b> are attacks. <span class="key blk"></span> <b>Blue arrows</b> are blocks. <span class="key tgt"></span> <b>Gold arrows</b> show what a spell or ability is aimed at.</div>
+      <div><b>The stack</b> (middle right) holds spells and abilities waiting to happen. The top one resolves first.</div>
+      <div><b>The strip across the middle</b> shows the steps of the turn; the lit step is the current one. Hover over a step to learn what happens in it.</div>
+      <div><b>Announcements.</b> Each move is announced in the middle of the table with the player's own reasoning. Change the <i>Pace</i> at the top if it is too fast or too slow.</div>
+      <div><b>Replay.</b> Use the bar under the table to scrub back through the game, or press ▶ to replay it with every move announced again.</div>
+      <div><b>Hover any card</b> to read it in full. Card names in the chronicle light up the card on the table.</div>
+    </div>
+    <div class="row"><button class="btn primary" id="help-close">To the table</button></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

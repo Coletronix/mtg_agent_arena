@@ -163,8 +163,17 @@ public class AgentGuiGame extends AbstractGuiGame {
         if (inp instanceof InputAttack a) { handleAttack(a); return; }
         if (inp instanceof InputBlock b) { handleBlock(b); return; }
         if (inp instanceof InputPayMana && seat.autoPayMana && okEnabled) {
+            Player me = me();
+            List<Card> untapped = new ArrayList<>();
+            try { for (Card c : me.getCardsIn(ZoneType.Battlefield)) if (!c.isTapped()) untapped.add(c); } catch (Exception ignored) { }
             inp.selectButtonOK();
-            seat.session.autoQuiet(seat, "Paid mana automatically for: " + Decision.withCardIds(stripLines(promptText)));
+            flushEdt();
+            List<String> tapped = new ArrayList<>();
+            for (Card c : untapped) if (c.isTapped()) tapped.add(c.getName() + " (" + Ids.card(c.getView()) + ")");
+            String what = Decision.withCardIds(stripLines(promptText));
+            String text = tapped.isEmpty() ? "Paid mana automatically for: " + what
+                    : "Auto-tapped " + String.join(", ", tapped) + " to pay mana";
+            if (seat.kind == Seat.Kind.HUMAN) seat.session.auto(seat, text); else seat.session.autoQuiet(seat, text);
             return;
         }
         handleGeneric(inp);

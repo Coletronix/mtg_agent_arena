@@ -93,12 +93,14 @@ async function refreshGames() {
         const seats = g.seats.map((s) => `${esc(s.name)} <span class="pseat">(${esc(s.deck)}${s.controller === "forge_ai" ? ", Forge AI" : s.joined ? "" : ", seat open"})</span>`).join("<br>");
         const st = g.status + (g.winner ? ` — ${esc(g.winner)} won` : "");
         tr.innerHTML = `<td>${g.game_id}<div class="pseat">${g.format}</div></td><td>${st}</td><td>${seats}</td><td></td>`;
+        const seat = playingSeat(g.game_id);
         const open = (replay) => {
           let key = k[g.game_id];
+          if (!key && seat != null) { if (replay) S.pendingReplay = true; location.hash = `game=${g.game_id}&p=${seat}`; return; }
           if (!key) key = prompt("Host key for " + g.game_id + " (shown when the game was created):");
           if (key) { saveKey(g.game_id, key); if (replay) S.pendingReplay = true; location.hash = `game=${g.game_id}&key=${key}`; }
         };
-        const b = el("button", "btn small", k[g.game_id] ? "Watch" : "Watch (needs key)");
+        const b = el("button", "btn small", seat != null ? "Play" : k[g.game_id] ? "Watch" : "Watch (needs key)");
         b.onclick = () => open(false);
         tr.lastElementChild.append(b);
         if (g.status !== "lobby") {
@@ -129,7 +131,7 @@ async function takeSeat(seat) {
   try {
     const j = await api("POST", `/api/games/${S.game}/join`, { name, seat }, { "X-Host-Key": S.key });
     saveToken(S.game, seat, j.token);
-    location.hash = `game=${S.game}&key=${S.key}&p=${seat}`;
+    location.hash = `game=${S.game}${S.key ? "&key=" + S.key : ""}&p=${seat}`;
   } catch (e) { alert(e.message); }
 }
 
@@ -160,6 +162,12 @@ function showRoute() {
   const t = new URLSearchParams(location.hash.slice(1)).get("t");
   if (t && r.p !== "all") saveToken(r.game, parseInt(r.p, 10), t);
   const key = r.key || keys()[r.game];
+  // a browser that plays a seat in this game watches through that player's eyes only
+  const playing = playingSeat(r.game);
+  if (playing != null && r.p !== String(playing) && !S.unlocked?.[r.game]) {
+    location.replace(`#game=${r.game}${key ? "&key=" + key : ""}&p=${playing}`);
+    return;
+  }
   const changed = r.game !== S.game || r.p !== S.p;
   Object.assign(S, { game: r.game, key, p: r.p });
   if (changed) resetGameView();
@@ -171,7 +179,8 @@ function showRoute() {
 }
 
 function resetGameView() {
-  S.since = 0; S.logSince = -1; S.liveState = null; S.shown = null;
+  S.since = 0; S.logSince = -1; S.liveState = null; S.shown = null; S.autoPay = null;
+  replay.metas = []; replay.metaAt = 0; $("#tl-ticks").replaceChildren();
   stopReplay(true);
   announcer.clear();
   for (const e of els.values()) e.remove();
@@ -182,10 +191,33 @@ function resetGameView() {
   $("#gameover").classList.add("hidden");
 }
 
+/** The seat this browser plays in a game (it holds that seat's token), or null. */
+function playingSeat(g) {
+  const t = tokens()[g] || {};
+  const seats = Object.keys(t).map(Number).filter((n) => !isNaN(n));
+  return seats.length ? seats[0] : null;
+}
+
+/** While this browser plays a seat of an unfinished game, it is locked to that player's view. */
+function isLocked() {
+  const seat = playingSeat(S.game);
+  if (seat == null || S.unlocked?.[S.game]) return false;
+  const st = S.lobby?.status;
+  return st !== "finished" && st !== "error";
+}
+
+/** How this browser proves it may watch: the host key, or (for a player) the seat token. */
+function authQS() {
+  const seat = playingSeat(S.game);
+  const tok = seat != null ? myToken(S.game, seat) : null;
+  const useToken = tok && (!S.key || (isLocked() && S.lobby && S.lobby.status !== "lobby"));
+  return useToken ? `token=${encodeURIComponent(tok)}` : `key=${encodeURIComponent(S.key || "")}`;
+}
+
 async function poll() {
   clearTimeout(S.timer);
   try {
-    const j = await api("GET", `/api/games/${S.game}/view?key=${encodeURIComponent(S.key || "")}&perspective=${S.p}&since=${S.since}&log_since=${S.logSince}`);
+    const j = await api("GET", `/api/games/${S.game}/view?${authQS()}&perspective=${S.p}&since=${S.since}&log_since=${S.logSince}`);
     onLive(j);
   } catch (e) {
     $("#turnmark").textContent = "Cannot load game: " + e.message;
@@ -255,12 +287,20 @@ function renderTopbar(lobby) {
   setText(st, lobby.status + (lobby.winner ? " — " + lobby.winner + " won" : ""));
   st.className = "plaque " + lobby.status;
   const sel = $("#perspective");
-  const opts = [["all", "Everything (all hands)"], ...lobby.seats.map((s) => [String(s.seat), `${s.name}'s eyes`])];
+  const locked = isLocked();
+  const me = playingSeat(S.game);
+  $("#persp-ctl").classList.toggle("hidden", locked);
+  const pl = $("#gb-playing");
+  pl.classList.toggle("hidden", !locked);
+  if (locked) setText(pl, `Playing as ${lobby.seats[me]?.name || "seat " + me}`);
+  pl.title = "You are playing this seat, so you only see what that player can see. The other hands are revealed when the game ends.";
+  const canAll = !!S.key || lobby.status === "finished" || lobby.status === "error";
+  const opts = [...(canAll ? [["all", "Everything (all hands)"]] : []), ...lobby.seats.map((s) => [String(s.seat), s.seat === me ? `${s.name}'s eyes (you)` : `${s.name}'s eyes`])];
   const sig = opts.map((o) => o.join(":")).join("|");
   if (sel.dataset.sig !== sig) {
     sel.dataset.sig = sig;
     sel.replaceChildren(...opts.map(([v, t]) => { const o = el("option"); o.value = v; o.textContent = t; return o; }));
-    sel.onchange = () => { location.hash = `game=${S.game}&key=${S.key}&p=${sel.value}`; };
+    sel.onchange = () => { (S.unlocked = S.unlocked || {})[S.game] = true; location.hash = `game=${S.game}${S.key ? "&key=" + S.key : ""}&p=${sel.value}`; };
   }
   sel.value = String(S.p);
 }
@@ -290,7 +330,7 @@ function renderJoin(lobby) {
     if (s.controller === "human") {
       c.innerHTML = `<b>Seat ${s.seat}</b> — ${esc(s.deck.name)} — human player ${s.joined ? `<span class="joined">✓ ${esc(s.name)}${myToken(S.game, s.seat) ? " (this browser)" : ""}</span>` : "<i>open</i>"}`;
       if (s.joined && myToken(S.game, s.seat)) {
-        const link = `${location.origin}/#game=${S.game}&key=${S.key}&p=${s.seat}&t=${myToken(S.game, s.seat)}`;
+        const link = `${location.origin}/#game=${S.game}&p=${s.seat}&t=${myToken(S.game, s.seat)}`;
         const b = el("button", "btn small takeseat", "Copy player link (to play this seat from another browser)");
         b.onclick = () => copyText(link, b);
         c.append(el("div"), b);
@@ -639,10 +679,10 @@ function cardEl(key, c) {
     d = el("div", "card");
     d.dataset.id = key;
     d.innerHTML = `<div class="face"></div><div class="badges"></div>`;
-    d.onmouseenter = (e) => { const cc = d._card; if (cc && !isBack(cc)) showPreview(cc, e); };
+    d.onmouseenter = (e) => { const cc = d._card; if (cc && !isBack(cc)) showPreview(cc, e, actionHint(key), d); };
     d.onmousemove = movePreview;
     d.onmouseleave = hidePreview;
-    d.onclick = () => { if (!replay.on) mine.refs.get(key)?.(); };
+    d.onclick = () => clickCard(key);
     els.set(key, d);
   }
   d._card = c;
@@ -661,8 +701,10 @@ function cardEl(key, c) {
 
 // ================================================================ preview & popovers
 
-function showPreview(c, e) {
+let previewOwner = null;
+function showPreview(c, e, hint, owner) {
   const p = $("#preview");
+  previewOwner = owner || null;
   const name = c.real_name ? `${c.name} (really ${c.real_name})` : c.name;
   const pim = el("div", "pimg"); const f = el("div", "face"); f.style.cssText = "position:absolute;inset:0"; fillFace(f, c); pim.append(f);
   const extra = [];
@@ -676,6 +718,7 @@ function showPreview(c, e) {
   const txt = el("div", "ptext", `<b>${esc(name)}</b> ${manaHTML(c.mana_cost)}\n<i>${esc(c.type || "")}</i>${c.text ? "\n" + esc(c.text) : ""}${c.power != null ? `\n<b>${c.power}/${c.toughness}</b>` : ""}`);
   p.replaceChildren(pim, txt);
   if (extra.length) p.append(el("div", "pnote", esc(extra.join(" · "))));
+  if (hint) p.append(el("div", "paction", esc(hint)));
   p.classList.remove("hidden"); movePreview(e);
 }
 function movePreview(e) {
@@ -686,7 +729,7 @@ function movePreview(e) {
   const y = Math.min(e.clientY - 60, innerHeight - p.offsetHeight - 8);
   p.style.left = Math.max(6, x) + "px"; p.style.top = Math.max(6, y) + "px";
 }
-function hidePreview() { $("#preview").classList.add("hidden"); }
+function hidePreview() { $("#preview").classList.add("hidden"); previewOwner = null; }
 
 function openPile(title, cards, anchor) {
   const pop = $("#popover");
@@ -713,25 +756,25 @@ document.addEventListener("mousedown", (e) => { const pop = $("#popover"); if (!
 // ================================================================ the table
 
 const PHASES = [
-  ["untap", "Untap", "Untap step: the active player untaps their permanents."],
-  ["upkeep", "Upkeep", "Upkeep: abilities that happen \"at the beginning of your upkeep\" trigger."],
-  ["draw", "Draw", "Draw step: the active player draws a card."],
-  ["main1", "Main I", "First main phase: play a land, cast creatures and other spells."],
-  ["beginning_of_combat", "Combat", "Beginning of combat: a last chance to act before attackers are chosen.", 1],
-  ["declare_attackers", "Attack", "Declare attackers: the active player sends creatures to attack.", 1],
-  ["declare_blockers", "Block", "Declare blockers: the defending player chooses which creatures block.", 1],
-  ["first_strike_damage", "First strike", "First-strike damage: creatures with first strike hit first.", 1],
-  ["combat_damage", "Damage", "Combat damage: unblocked attackers hit the player; blocked ones fight.", 1],
-  ["end_of_combat", "End combat", "End of combat.", 1],
-  ["main2", "Main II", "Second main phase: play more spells after combat."],
-  ["end_step", "End", "End step: abilities that happen \"at the beginning of the end step\" trigger."],
-  ["cleanup", "Cleanup", "Cleanup: discard down to seven cards; damage wears off."],
+  ["untap", "Untap", "Untap step: the active player untaps their permanents.", 0, "Unt"],
+  ["upkeep", "Upkeep", "Upkeep: abilities that happen \"at the beginning of your upkeep\" trigger.", 0, "Upk"],
+  ["draw", "Draw", "Draw step: the active player draws a card.", 0, "Drw"],
+  ["main1", "Main I", "First main phase: play a land, cast creatures and other spells.", 0, "M I"],
+  ["beginning_of_combat", "Combat", "Beginning of combat: a last chance to act before attackers are chosen.", 1, "Cbt"],
+  ["declare_attackers", "Attack", "Declare attackers: the active player sends creatures to attack.", 1, "Atk"],
+  ["declare_blockers", "Block", "Declare blockers: the defending player chooses which creatures block.", 1, "Blk"],
+  ["first_strike_damage", "First strike", "First-strike damage: creatures with first strike hit first.", 1, "1st"],
+  ["combat_damage", "Damage", "Combat damage: unblocked attackers hit the player; blocked ones fight.", 1, "Dmg"],
+  ["end_of_combat", "End combat", "End of combat.", 1, "EoC"],
+  ["main2", "Main II", "Second main phase: play more spells after combat.", 0, "M II"],
+  ["end_step", "End", "End step: abilities that happen \"at the beginning of the end step\" trigger.", 0, "End"],
+  ["cleanup", "Cleanup", "Cleanup: discard down to seven cards; damage wears off.", 0, "Cln"],
 ];
 
 function buildPhaseTrack() {
   const box = $("#phasetrack");
-  box.replaceChildren(...PHASES.map(([id, label, tip, combat]) => {
-    const d = el("span", "ph" + (combat ? " combat" : ""), esc(label));
+  box.replaceChildren(...PHASES.map(([id, label, tip, combat, short]) => {
+    const d = el("span", "ph" + (combat ? " combat" : ""), `<span class="lng">${esc(label)}</span><span class="sht">${esc(short)}</span>`);
     d.dataset.ph = id; d.title = tip;
     return d;
   }));
@@ -745,9 +788,16 @@ function renderMidline(s) {
     d.classList.toggle("past", i < idx);
     if (d.dataset.ph === "first_strike_damage") d.classList.toggle("hidden", i !== idx);
   }
+  // short step names when the full ones don't fit beside the turn marker
+  const track = $("#phasetrack");
+  const mid = $("#midline");
+  track.classList.remove("compact"); mid.classList.remove("tight");
+  if (track.scrollWidth > track.clientWidth + 1) track.classList.add("compact");
+  if (track.scrollWidth > track.clientWidth + 1) mid.classList.add("tight");
   const active = s.players.find((p) => p.id === s.active_player);
   const up = active && seatEls.get(active.id)?.pos === "top";
-  setHTML($("#turnmark"), `<span class="tn">TURN</span>${s.turn}<span class="arrow" style="color:${pidColor(s.active_player)}">${up ? "▲" : "▼"}</span><span class="who">${esc(active ? (active.is_you ? "Your" : active.name + "'s") : "")} turn</span>`);
+  if (!s.turn || !active) setHTML($("#turnmark"), `<span class="who">${s.game_over ? "Game over" : "The game is starting"}</span>`);
+  else setHTML($("#turnmark"), `<span class="tn">TURN</span>${s.turn}<span class="arrow" style="color:${pidColor(s.active_player)}">${up ? "▲" : "▼"}</span><span class="who">${esc(active.is_you ? "Your" : active.name + "'s")} turn</span>`);
 }
 
 /** Where each player sits: the watched player at the bottom, opponents across the table. */
@@ -994,6 +1044,7 @@ function renderBoard(s, opts = {}) {
   for (const [k, e] of gone) {
     const r = before.get(k);
     if (opts.animate && r && !String(k).startsWith("back:")) ghostAway(e, r, k, prev, s, zoneRects);
+    if (previewOwner === e) hidePreview();
     e.remove(); els.delete(k); faceSig.delete(k);
   }
   if (opts.animate) flip(before, prev, s, zoneRects);
@@ -1075,7 +1126,7 @@ function flip(before, prev, s, zoneRects) {
     if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && Math.abs(sc - 1) < 0.02) continue;
     const dist = Math.hypot(dx, dy);
     const dur = Math.min(900, 380 + dist * 0.6);
-    e.style.zIndex = dist > 120 ? 60 : 10;
+    e.style.zIndex = dist > 120 ? 40 : 10; // above the stack (30), below announcements (50)
     const frames = [{ transform: `translate(${dx}px, ${dy}px) scale(${sc})`, opacity: fade ? 0.2 : 1 }];
     if (dist > 160) frames.push({ transform: `translate(${dx * 0.45}px, ${dy * 0.45}px) scale(${(sc + 1) / 2 * 1.12})`, opacity: 1, offset: 0.55 });
     frames.push({ transform: "none", opacity: 1 });
@@ -1123,6 +1174,7 @@ function renderPlate(p, rec, s, waiting) {
   rec.root.classList.toggle("thinking", !!waiting && !replay.on);
   let st = null, cls = "";
   if (p.has_lost) { st = "Defeated"; cls = "lostb"; }
+  else if (waiting && !replay.on && p.is_you && myToken(S.game, seat?.seat)) { st = "Your decision · see the panel"; cls = "think"; }
   else if (waiting && !replay.on) { st = `<span class="hourglass">⧗</span>Deliberating: ${esc(DECISION_WORDS[waiting.type] || waiting.type)} · ${Math.round(waiting.since_ms / 1000)}s`; cls = "think"; }
   else if (p.id === s.active_player) { st = p.is_you ? "Your turn" : "Their turn"; cls = "turn"; }
   else if (p.id === s.priority_player && s.stack.length) { st = "May respond"; cls = "prio"; }
@@ -1310,6 +1362,8 @@ const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 function renderWaiting(list) {
   const box = $("#waiting");
+  // your own open decision is already in "Your move"
+  if (!$("#mine").classList.contains("hidden")) list = list.filter((p) => String(p.seat) !== String(S.p));
   const sig = list.map((p) => p.decision.id).join(",");
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig;
@@ -1369,23 +1423,28 @@ const timelineUI = {
     const n = replay.metas.length;
     if (n < 2) { box.replaceChildren(); return; }
     const frag = document.createDocumentFragment();
-    let lastTurn = null, k = 0;
+    const width = box.clientWidth || 600;
+    let lastTurn = null, lastLabelPx = -1e9;
     replay.metas.forEach((m, i) => {
       if (m.turn !== lastTurn) {
         lastTurn = m.turn;
         const left = (i / (n - 1)) * 100;
         const t = el("span", "t"); t.style.left = left + "%"; frag.append(t);
-        if (k++ % Math.max(1, Math.ceil(replay.metas[n - 1].turn / 12)) === 0) { const b = el("b", "", String(m.turn)); b.style.left = left + "%"; frag.append(b); }
+        // a turn number only where there is room for it, so the labels never run into each other
+        const px = (left / 100) * width;
+        const room = 10 + String(m.turn).length * 7;
+        if (m.turn > 0 && px - lastLabelPx >= room) { const b = el("b", "", String(m.turn)); b.style.left = left + "%"; b.title = "Turn " + m.turn; frag.append(b); lastLabelPx = px; }
       }
     });
     box.replaceChildren(frag);
+    box.dataset.w = width;
   },
 };
 
 async function loadMetas() {
   replay.metaAt = Date.now();
   try {
-    const j = await api("GET", `/api/games/${S.game}/timeline?key=${encodeURIComponent(S.key || "")}`);
+    const j = await api("GET", `/api/games/${S.game}/timeline?${authQS()}`);
     replay.metas = j.snapshots || [];
     const range = $("#tl-range");
     range.max = Math.max(0, replay.metas.length - 1);
@@ -1411,7 +1470,7 @@ function maskFor(state) {
 
 async function showSnapshot(i, animate) {
   const my = ++replay.seq;
-  const snap = await api("GET", `/api/games/${S.game}/timeline/${i}?key=${encodeURIComponent(S.key || "")}`);
+  const snap = await api("GET", `/api/games/${S.game}/timeline/${i}?${authQS()}`);
   if (my !== replay.seq || !replay.on) return false;
   replay.idx = snap.i;
   $("#tl-range").value = replay.metas.findIndex((m) => m.i === snap.i) >= 0 ? replay.metas.findIndex((m) => m.i === snap.i) : snap.i;
@@ -1481,7 +1540,11 @@ function stopReplay(silent) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!S.game || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "") && document.activeElement.type !== "range") return;
+  if (!S.game || $("#game").classList.contains("hidden")) return;
+  const tag = document.activeElement?.tagName || "";
+  if (/INPUT|SELECT|TEXTAREA/.test(tag) && document.activeElement.type !== "range") return;
+  if (tag === "BUTTON" && (e.key === " " || e.key === "Enter")) return; // let the focused button do its own thing
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "ArrowLeft") { e.preventDefault(); stepReplay(-1); }
   else if (e.key === "ArrowRight") { e.preventDefault(); if (replay.on) stepReplay(1); }
   else if (e.key === " ") { e.preventDefault(); togglePlay(); }
@@ -1491,24 +1554,72 @@ document.addEventListener("keydown", (e) => {
 
 // ================================================================ playing a human seat
 
-let mine = { id: null, refs: new Map(), chosen: new Set() };
+/**
+ * The open decision of the seat this browser plays. refs: card id → the actions clicking that card can take
+ * ([{label, run}]); chosen: picked option ids in a multi-choice.
+ */
+let mine = { id: null, refs: new Map(), chosen: new Set(), last: null };
+const freshMine = (id) => ({ id, refs: new Map(), chosen: new Set(), last: mine.last });
+
+const KIND_GROUPS = [
+  ["play_land", "Play a land"],
+  ["cast_spell", "Cast a spell"],
+  ["activate_ability", "Activate an ability"],
+];
+
+/** The decision prompt as readable lines: "A | B | C" becomes three lines, raw step names become words. */
+function promptHTML(t) {
+  const phaseWord = (id) => PHASES.find((p) => p[0] === id)?.[1];
+  return String(t || "").split("|").map((x) => x.trim()).filter(Boolean)
+    .map((x) => `<span class="pline">${rich(x.replace(/\b(main1|main2|upkeep|draw|beginning_of_combat|declare_attackers|declare_blockers|combat_damage|end_of_combat|end_step|cleanup)\b/g, (m) => phaseWord(m) || m))}</span>`).join("");
+}
+
+/** What the player is being asked, in plain words, for the panel's heading line. */
+function priorityHeadline(d) {
+  const st = S.shown;
+  const me = st?.players.find((p) => p.is_you);
+  const myTurn = st && me && st.active_player === me.id;
+  const step = PHASES.find((p) => p[0] === st?.phase)?.[1] || "";
+  if (st && st.stack.length) {
+    const top = st.stack[0];
+    const mineTop = me && top.controller === me.id;
+    return `<span class="pline"><b>${mineTop ? "Your spell or ability is on the stack." : "Your opponent put something on the stack."}</b></span>` +
+      `<span class="pline">Respond with an instant or ability, or pass to let it resolve.</span>`;
+  }
+  return `<span class="pline"><b>${myTurn ? "Your turn" : "Opponent's turn"}${step ? " · " + esc(step) : ""}.</b></span>` +
+    `<span class="pline">${myTurn && /Main/.test(step) ? "Play a land, cast a spell, or pass to move on." : "You may act now, or pass to move on."}</span>`;
+}
 
 function renderMine(j) {
   const panel = $("#mine"), body = $("#mine-body");
   const seat = S.p === "all" ? null : parseInt(S.p, 10);
   const token = seat == null ? null : myToken(S.game, seat);
-  if (!token) { panel.classList.add("hidden"); mine = { id: null, refs: new Map(), chosen: new Set() }; return; }
+  if (!token) { panel.classList.add("hidden"); mine = freshMine(null); return; }
   panel.classList.remove("hidden");
   const pend = (j.pending_decisions || []).find((p) => p.seat === seat);
   if (!pend) {
-    if (mine.id !== "none") body.replaceChildren(el("div", "dim", j.lobby.status === "lobby" ? "Waiting for the other players to join…" : "Nothing for you to decide right now — the other players or the rules engine are acting."));
-    if (mine.id !== "none") { mine = { id: "none", refs: new Map(), chosen: new Set() }; refreshSelectable(); }
+    panel.classList.add("idle");
+    setText($("#mine-title"), "Waiting");
+    const over = j.lobby.status === "finished";
+    const msg = j.lobby.status === "lobby" ? "Waiting for the other players to join…"
+      : over ? "The game is over." : "Nothing for you to decide right now. The other players or the rules engine are acting; your options appear here as soon as you can act.";
+    const sig = "none:" + msg + ":" + (mine.last || "");
+    if (body.dataset.sig !== sig) {
+      body.dataset.sig = sig;
+      body.replaceChildren(el("div", "dim", esc(msg)));
+      if (mine.last) body.append(el("div", "lastact", `Your last action: <b>${rich(mine.last)}</b>`));
+    }
+    if (mine.id !== "none") { mine = freshMine("none"); refreshSelectable(); }
     return;
   }
+  panel.classList.remove("idle");
+  setText($("#mine-title"), "Your move");
   const d = pend.decision;
   if (mine.id === d.id) return; // keep a half-filled form
-  mine = { id: d.id, refs: new Map(), chosen: new Set() };
+  mine = freshMine(d.id);
+  body.dataset.sig = d.id;
   body.replaceChildren(buildDecisionUI(d, token));
+  body.scrollTop = 0;
   panel.classList.remove("urgent"); void panel.offsetWidth; panel.classList.add("urgent");
   if (!settings.side) toggleSide(true);
   refreshSelectable();
@@ -1518,65 +1629,139 @@ function refreshSelectable() {
   for (const [k, e] of els) { e.classList.toggle("selectable", !replay.on && mine.refs.has(k)); e.classList.toggle("chosen", mine.chosen.has(k)); }
 }
 
-async function submitMine(token, answer, errBox) {
+/** Clicking a highlighted card on the table: do its one action, or point at the choices when it has several. */
+function clickCard(key) {
+  if (replay.on) return;
+  const acts = mine.refs.get(key);
+  if (!acts || !acts.length) return;
+  if (acts.length === 1) { acts[0].run(); return; }
+  const btns = acts.map((a) => a.btn).filter(Boolean);
+  btns[0]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  for (const b of btns) { b.classList.remove("pulse"); void b.offsetWidth; b.classList.add("pulse"); }
+}
+
+/** The line shown under a card's preview saying what clicking it does. */
+function actionHint(key) {
+  const acts = !replay.on && mine.refs.get(key);
+  if (!acts || !acts.length) return "";
+  if (acts.length === 1) return "Click: " + plain(acts[0].label);
+  return `Click to choose: ${acts.length} options in the panel`;
+}
+
+async function submitMine(token, answer, errBox, label) {
   try {
     const r = await fetch(`/api/agent/act?wait=0`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify(answer) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { errBox.textContent = j.error || ("HTTP " + r.status); return; }
-    mine.id = null; mine.refs = new Map(); mine.chosen = new Set(); refreshSelectable();
-    $("#mine-body").replaceChildren(el("div", "dim", "Sent…"));
+    mine = freshMine(null); mine.last = label || null; refreshSelectable();
+    $("#mine-body").dataset.sig = "";
+    $("#mine-body").replaceChildren(el("div", "dim", label ? `✓ ${rich(label)}` : "✓ Sent"));
     poll();
   } catch (e) { errBox.textContent = e.message; }
 }
 
+/** Lights up a card on the table (and shows it) while the pointer is on one of its buttons in the panel. */
+function linkHover(node, cardId) {
+  if (!cardId) return;
+  node.addEventListener("mouseenter", (e) => {
+    els.get(cardId)?.classList.add("spot");
+    const c = known.get(cardId) || els.get(cardId)?._card;
+    if (c && !isBack(c)) showPreview(c, e, "");
+  });
+  node.addEventListener("mousemove", movePreview);
+  node.addEventListener("mouseleave", () => { els.get(cardId)?.classList.remove("spot"); hidePreview(); });
+}
+
+async function manaToggle(token) {
+  const lab = el("label", "manual", `<input type="checkbox"> Choose which lands to tap myself`);
+  lab.title = "Off: the game taps your lands for you when you cast something (the chronicle says which). On: you pick each land.";
+  const cb = $("input", lab);
+  const call = (body) => fetch("/api/agent/settings", { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.json());
+  if (S.autoPay == null) { try { S.autoPay = (await call()).auto_pay_mana !== false; } catch { S.autoPay = true; } }
+  cb.checked = !S.autoPay;
+  cb.onchange = async () => { S.autoPay = !cb.checked; try { await call({ auto_pay_mana: S.autoPay }); } catch {} };
+  return lab;
+}
+
+const buttonLabel = (t) => plain(t).replace(/^Press /, "").replace(/^['"‘“](.*)['"’”]$/, "$1");
+
 function buildDecisionUI(d, token) {
   const box = el("div");
-  box.append(el("div", "dprompt", `<span class="dtype">${esc(DECISION_WORDS[d.type] ? capital(DECISION_WORDS[d.type].replace(/^considering a play$/, "your priority")) : d.type)}</span>${rich(d.prompt)}`));
+  const kind = d.type === "priority" ? "Your priority" : DECISION_WORDS[d.type] ? capital(DECISION_WORDS[d.type]) : d.type;
+  box.append(el("div", "dprompt", `<span class="dtype">${esc(kind)}</span>${d.type === "priority" ? priorityHeadline(d) : promptHTML(d.prompt)}`));
   if (d.error) box.append(el("div", "err", esc(d.error)));
-  if (d.source_card) box.append(el("div", "dim", "Source: " + esc(d.source_card.name)));
+  if (d.source_card) {
+    const src = el("div", "dim", "Source: " + `<span class="cref" data-ref="${esc(d.source_card.id || "")}">${esc(d.source_card.name)}</span>`);
+    box.append(src);
+  }
   const err = el("div", "err");
-  const send = (a) => submitMine(token, { decision_id: d.id, ...a }, err);
+  const send = (a, label) => submitMine(token, { decision_id: d.id, ...a }, err, label);
   const opts = d.options || [];
   const scroll = el("div", "scroll");
-  const addRef = (cardId, fn) => mine.refs.set(cardId, fn);
+  const addRef = (cardId, label, run, btn) => { if (!cardId) return; (mine.refs.get(cardId) || mine.refs.set(cardId, []).get(cardId)).push({ label, run, btn }); };
 
   if (d.type === "priority") {
-    for (const o of opts) {
-      const b = el("button", "optbtn" + (o.id === "pass" ? " pass" : ""), rich(o.text));
-      b.onclick = () => send({ choice: o.id });
-      scroll.append(b);
-      if (o.card) addRef(o.card, () => send({ choice: o.id }));
+    const acts = opts.filter((o) => o.id !== "pass");
+    if (acts.length) box.append(el("div", "dhelp", "Click a glowing card on the table, or a button below."));
+    else box.append(el("div", "dhelp", "Nothing you can play right now."));
+    const groups = new Map(KIND_GROUPS.map(([k]) => [k, []]));
+    for (const o of acts) (groups.get(o.kind) || groups.get("activate_ability")).push(o);
+    for (const [k, title] of KIND_GROUPS) {
+      const list = groups.get(k);
+      if (!list.length) continue;
+      scroll.append(el("div", "ogroup", esc(title)));
+      for (const o of list) {
+        const label = o.text.replace(/^Play land /, "Play ").replace(/ for (\{[^ ]+)/, " · $1");
+        const b = el("button", "optbtn", rich(label) + (o.effect && k !== "play_land" ? `<span class="oeff">${rich(shorten(o.effect, 140))}</span>` : ""));
+        if (o.from_zone && o.from_zone !== "hand" && o.from_zone !== "battlefield") b.insertAdjacentHTML("afterbegin", `<span class="okind">from ${esc(o.from_zone.replace(/_/g, " "))}</span>`);
+        const run = () => send({ choice: o.id }, o.text);
+        b.onclick = run;
+        linkHover(b, o.card);
+        addRef(o.card, o.text, run, b);
+        scroll.append(b);
+      }
     }
-    const eot = el("button", "optbtn pass", "Pass until end of turn");
-    eot.onclick = () => send({ choice: "pass", pass_until: "end_of_turn" });
-    scroll.append(eot);
+    scroll.append(el("div", "ogroup", "Pass"));
+    const pass = opts.find((o) => o.id === "pass");
+    const pb = el("button", "optbtn pass", esc(pass ? plain(pass.text) : "Pass priority"));
+    pb.onclick = () => send({ choice: "pass" }, "Passed");
+    const eot = el("button", "optbtn pass", "Pass until end of turn <span class=\"oeff\">Skip ahead; you'll still be asked when you must decide something.</span>");
+    eot.onclick = () => send({ choice: "pass", pass_until: "end_of_turn" }, "Passed until end of turn");
+    scroll.append(pb, eot);
+    box.append(scroll, err);
+    manaToggle(token).then((t) => box.append(t));
+    return box;
   } else if (d.type === "choose") {
-    const buttons = opts.filter((o) => o.id === "ok" || o.id === "cancel");
+    const buttons = opts.filter((o) => o.id === "ok" || o.id === "cancel" || /^Press /.test(o.text || ""));
     const ents = opts.filter((o) => !buttons.includes(o));
     const single = ents.length > 0 && d.max === 1;
-    if (ents.length && !single) box.append(el("div", "dim", `Choose ${d.min === d.max ? d.min : d.min + "–" + d.max}. Click the options or the highlighted cards.`));
+    const count = el("span", "chosen-count");
+    const showCount = () => setText(count, `${mine.chosen.size} chosen`);
+    if (ents.length) box.append(el("div", "dhelp", single ? "Click one option (or its glowing card)." : `Choose ${d.min === d.max ? d.min : d.min + " to " + d.max}: click options or the glowing cards, then Confirm.`));
     for (const o of ents) {
       const b = el("button", "optbtn", rich(o.text));
       const ref = o.card || o.player || o.stack_item || o.id;
       const toggle = () => {
-        if (single) { send({ choices: [o.id] }); return; }
+        if (single) { send({ choices: [o.id] }, o.text); return; }
         if (mine.chosen.has(o.id)) mine.chosen.delete(o.id); else mine.chosen.add(o.id);
         b.classList.toggle("sel", mine.chosen.has(o.id));
         els.get(ref)?.classList.toggle("chosen", mine.chosen.has(o.id));
+        showCount();
       };
       b.onclick = toggle;
-      if (o.card) addRef(o.card, toggle);
+      linkHover(b, o.card);
+      addRef(o.card, single ? o.text : "Pick " + plain(o.text), toggle, b);
       scroll.append(b);
     }
     const acts = el("div", "actions");
     if (ents.length && !single) {
       const ok = el("button", "btn primary", "Confirm selection");
-      ok.onclick = () => send({ choices: [...mine.chosen] });
-      acts.append(ok);
+      ok.onclick = () => send({ choices: [...mine.chosen] }, `Chose ${[...mine.chosen].map((id) => plain(opts.find((o) => o.id === id)?.text || id)).join(", ") || "nothing"}`);
+      acts.append(ok, count); showCount();
     }
     for (const o of buttons) {
-      const b = el("button", o.id === "ok" ? "btn primary" : "btn", esc(o.text.replace(/^Press /, "")));
-      b.onclick = () => send({ choices: [o.id] });
+      const b = el("button", o.id === "ok" || buttons.length === 1 ? "btn primary" : "btn", esc(buttonLabel(o.text)));
+      b.onclick = () => send({ choices: [o.id] }, buttonLabel(o.text));
       acts.append(b);
     }
     box.append(scroll, acts, err);
@@ -1584,39 +1769,44 @@ function buildDecisionUI(d, token) {
   } else if (d.type === "number") {
     const inp = el("input"); inp.type = "number"; inp.min = d.min; if (d.max != null) inp.max = d.max; inp.value = d.min;
     const ok = el("button", "btn primary", "OK");
-    ok.onclick = () => send({ number: parseInt(inp.value, 10) });
+    ok.onclick = () => send({ number: parseInt(inp.value, 10) }, "Chose " + inp.value);
+    inp.onkeydown = (e) => { if (e.key === "Enter") ok.click(); };
     const acts = el("div", "actions"); acts.append(inp, ok);
     box.append(el("div", "dim", `Between ${d.min} and ${d.max ?? "∞"}`), acts, err);
     return box;
   } else if (d.type === "declare_attackers" || d.type === "declare_blockers") {
     const atk = d.type === "declare_attackers";
+    box.append(el("div", "dhelp", atk ? "Pick a target for each creature that should attack (or click it on the table), then declare." : "Pick which attacker each of your creatures blocks (or click it on the table), then declare."));
     const rows = el("div", "grid2");
     const sels = [];
     const list = atk ? d.attackers : d.blockers;
     for (const c of list) {
-      rows.append(el("span", "", `${esc(c.name)} ${c.power != null ? c.power + "/" + c.toughness : ""}`));
+      const name = el("span", "", `<span class="cref" data-ref="${esc(c.id)}">${esc(c.name)}</span> ${c.power != null ? c.power + "/" + c.toughness : ""}`);
+      rows.append(name);
       const sel = el("select");
       sel.append(new Option(atk ? "— don't attack —" : "— don't block —", ""));
       for (const t of (atk ? c.can_attack : c.can_block)) {
         const label = atk ? plain(d.defenders.find((x) => x.id === t)?.text || t) : (d.attackers.find((x) => x.id === t)?.name || t);
         sel.append(new Option(label, t));
       }
+      const mark = () => els.get(c.id)?.classList.toggle("chosen", !!sel.value);
+      sel.onchange = mark;
       rows.append(sel); sels.push([c.id, sel]);
-      addRef(c.id, () => { sel.selectedIndex = sel.selectedIndex === 0 && sel.options.length > 1 ? 1 : 0; });
+      addRef(c.id, atk ? "Toggle attacking" : "Toggle blocking", () => { sel.selectedIndex = sel.selectedIndex === 0 && sel.options.length > 1 ? 1 : 0; mark(); });
     }
     const acts = el("div", "actions");
     const ok = el("button", "btn primary", atk ? "Declare attackers" : "Declare blockers");
     ok.onclick = () => {
       const pairs = sels.filter(([, sel]) => sel.value).map(([id, sel]) => atk ? { attacker: id, defender: sel.value } : { blocker: id, attacker: sel.value });
-      send(atk ? { attacks: pairs } : { blocks: pairs });
+      send(atk ? { attacks: pairs } : { blocks: pairs }, pairs.length ? `${atk ? "Attacked" : "Blocked"} with ${pairs.length} creature${pairs.length > 1 ? "s" : ""}` : (atk ? "No attack" : "No blocks"));
     };
     if (atk) {
       const all = el("button", "btn", "All attack");
-      all.onclick = () => sels.forEach(([, sel]) => { if (sel.options.length > 1) sel.selectedIndex = 1; });
+      all.onclick = () => sels.forEach(([id, sel]) => { if (sel.options.length > 1) sel.selectedIndex = 1; els.get(id)?.classList.toggle("chosen", !!sel.value); });
       acts.append(all);
     }
     const none = el("button", "btn", atk ? "No attack" : "No blocks");
-    none.onclick = () => send(atk ? { attacks: [] } : { blocks: [] });
+    none.onclick = () => send(atk ? { attacks: [] } : { blocks: [] }, atk ? "No attack" : "No blocks");
     acts.append(ok, none);
     if (atk && d.attackers.length) box.append(el("div", "dim", "Defenders: " + d.defenders.map((x) => esc(plain(x.text))).join(", ")));
     box.append(rows, acts, err);
@@ -1624,17 +1814,19 @@ function buildDecisionUI(d, token) {
   } else if (d.type === "assign_amounts") {
     const rows = el("div", "grid2");
     const inputs = [];
+    const left = el("span", "chosen-count");
+    const upd = () => setText(left, `${d.total - inputs.reduce((a, [, i]) => a + (parseInt(i.value || "0", 10) || 0), 0)} left to assign`);
     for (const t of d.targets) {
       rows.append(el("span", "", esc(plain(t.text || t.name)) + (t.lethal_damage != null ? ` <span class="dim">(lethal ${t.lethal_damage})</span>` : "")));
-      const i = el("input"); i.type = "number"; i.min = 0; i.value = 0; i.style.width = "5em";
+      const i = el("input"); i.type = "number"; i.min = 0; i.value = 0; i.style.width = "5em"; i.oninput = upd;
       rows.append(i); inputs.push([t.id, i]);
     }
     const acts = el("div", "actions");
     const ok = el("button", "btn primary", `Assign (total ${d.total})`);
-    ok.onclick = () => send({ amounts: Object.fromEntries(inputs.map(([id, i]) => [id, parseInt(i.value || "0", 10)])) });
+    ok.onclick = () => send({ amounts: Object.fromEntries(inputs.map(([id, i]) => [id, parseInt(i.value || "0", 10)])) }, "Assigned amounts");
     const auto = el("button", "btn", "Auto");
-    auto.onclick = () => send({ auto: true });
-    acts.append(ok, auto);
+    auto.onclick = () => send({ auto: true }, "Assigned automatically");
+    acts.append(ok, auto, left); upd();
     box.append(rows, acts, err);
     return box;
   } else if (d.type === "order") {
@@ -1646,9 +1838,9 @@ function buildDecisionUI(d, token) {
         const r = el("div", "grid2");
         r.append(el("span", "", `${k + 1}. ${rich(o.text)}`));
         const ctl = el("span");
-        const up = el("button", "btn small", "↑"); up.disabled = k === 0;
+        const up = el("button", "btn small", "↑"); up.disabled = k === 0; up.title = "Move up";
         up.onclick = () => { [order[k - 1], order[k]] = [order[k], order[k - 1]]; draw(); };
-        const dn = el("button", "btn small", "↓"); dn.disabled = k === order.length - 1;
+        const dn = el("button", "btn small", "↓"); dn.disabled = k === order.length - 1; dn.title = "Move down";
         dn.onclick = () => { [order[k + 1], order[k]] = [order[k], order[k + 1]]; draw(); };
         ctl.append(up, dn); r.append(ctl);
         return r;
@@ -1656,13 +1848,14 @@ function buildDecisionUI(d, token) {
     };
     draw();
     const ok = el("button", "btn primary", "Confirm order");
-    ok.onclick = () => send({ order });
+    ok.onclick = () => send({ order }, "Confirmed the order");
     box.append(el("div", "dim", esc(d.note || "")), list, ok, err);
     return box;
   } else if (d.type === "text") {
     const inp = el("input"); inp.type = "text";
     const ok = el("button", "btn primary", "OK");
-    ok.onclick = () => send({ text: inp.value });
+    ok.onclick = () => send({ text: inp.value }, "Answered “" + inp.value + "”");
+    inp.onkeydown = (e) => { if (e.key === "Enter") ok.click(); };
     const acts = el("div", "actions"); acts.append(inp, ok);
     box.append(acts, err);
     return box;
@@ -1689,6 +1882,10 @@ function initControls() {
   $("#cardsize").onchange = (e) => { settings.size = e.target.value; saveSettings(); if (S.shown) renderBoard(S.shown, { animate: false }); };
   $("#opt-images").onchange = (e) => { settings.images = e.target.checked; saveSettings(); faceSig.clear(); if (S.shown) renderBoard(S.shown, { animate: false }); };
   $("#btn-chronicle").onclick = () => toggleSide();
+  const vp = $("#viewpanel"), vb = $("#btn-view");
+  vb.onclick = (e) => { e.stopPropagation(); vp.classList.toggle("hidden"); vb.setAttribute("aria-expanded", String(!vp.classList.contains("hidden"))); };
+  document.addEventListener("mousedown", (e) => { if (!vp.contains(e.target) && e.target !== vb) { vp.classList.add("hidden"); vb.setAttribute("aria-expanded", "false"); } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") vp.classList.add("hidden"); });
   $("#btn-help").onclick = () => $("#help").classList.remove("hidden");
   $("#help-close").onclick = () => $("#help").classList.add("hidden");
   $("#help").onclick = (e) => { if (e.target.id === "help") $("#help").classList.add("hidden"); };
@@ -1705,7 +1902,7 @@ function initControls() {
     const t = $("#table"), sz = t.clientWidth + "x" + t.clientHeight;
     if (sz === lastSize) return;
     lastSize = sz;
-    clearTimeout(rt); rt = setTimeout(() => { if (S.shown) renderBoard(S.shown, { animate: false }); }, 80);
+    clearTimeout(rt); rt = setTimeout(() => { if (S.shown) renderBoard(S.shown, { animate: false }); timelineUI.ticks(); }, 80);
   }).observe($("#table"));
 }
 

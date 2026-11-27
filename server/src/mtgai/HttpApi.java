@@ -105,17 +105,21 @@ public final class HttpApi {
             if (p.length == 3 && method.equals("GET")) return g.lobbyJson(isHost(ex, q, g), baseUrl(ex));
             if (p.length == 4 && p[3].equals("join") && method.equals("POST")) return join(g, body(ex), ex);
             if (p.length == 4 && p[3].equals("start") && method.equals("POST")) { requireHost(ex, q, g); g.start(); return g.lobbyJson(true, baseUrl(ex)); }
-            if (p.length == 4 && p[3].equals("view") && method.equals("GET")) { requireHost(ex, q, g); return spectatorView(g, q); }
+            if (p.length == 4 && p[3].equals("view") && method.equals("GET")) {
+                Seat player = viewerSeat(ex, q, g);
+                return spectatorView(g, q, player);
+            }
             if (p.length == 4 && p[3].equals("timeline") && method.equals("GET")) {
-                requireHost(ex, q, g);
+                viewerSeat(ex, q, g);
                 return Json.obj("status", g.status.name().toLowerCase(), "snapshots", g.timeline.index());
             }
             if (p.length == 5 && p[3].equals("timeline") && method.equals("GET")) {
-                requireHost(ex, q, g);
+                Seat player = viewerSeat(ex, q, g);
                 int i;
                 try { i = Integer.parseInt(p[4]); } catch (NumberFormatException e) { throw new ApiError(400, "Snapshot index must be a number."); }
                 Map<String, Object> snap = g.timeline.get(i);
                 if (snap == null) throw new ApiError(404, "No snapshots recorded yet.");
+                if (player != null) maskSnapshot(snap, player);
                 return snap;
             }
             if (p.length == 4 && p[3].equals("concede") && method.equals("POST")) {
@@ -465,8 +469,51 @@ public final class HttpApi {
     // ----------------------------------------------------------------------------------------------------------
     // spectator
 
-    private Object spectatorView(GameSession g, Map<String, String> q) {
-        String persp = Optional.ofNullable(q.get("perspective")).orElse("all");
+    /**
+     * Who may watch: the host (any perspective) or a player holding a seat token. A player only ever sees the game
+     * through their own eyes, so a player link never needs the host key. Returns the player's seat, or null for the host.
+     */
+    private Seat viewerSeat(HttpExchange ex, Map<String, String> q, GameSession g) {
+        if (isHost(ex, q, g)) return null;
+        String tok = bearer(ex, q);
+        Seat s = tok == null ? null : g.seatByToken(tok);
+        if (s == null) throw new ApiError(403, "Watching needs the game's host key (?key=...) or a player's seat token.");
+        // once the game is over, nothing is hidden any more: players may look through everyone's eyes
+        if (g.status == GameSession.Status.FINISHED || g.status == GameSession.Status.ERROR) return null;
+        return s;
+    }
+
+    /** Hides from a timeline snapshot (recorded all-seeing) what this player could not have seen. */
+    @SuppressWarnings("unchecked")
+    private static void maskSnapshot(Map<String, Object> snap, Seat seat) {
+        String me = seat.playerId();
+        Object st = snap.get("state");
+        if (st instanceof Map<?, ?> sm) {
+            ((Map<String, Object>) sm).put("you", me);
+            if (sm.get("players") instanceof List<?> pl) for (Object po : pl) {
+                if (!(po instanceof Map<?, ?> pm0)) continue;
+                Map<String, Object> pm = (Map<String, Object>) pm0;
+                if (Objects.equals(pm.get("id"), me)) { pm.put("is_you", true); continue; }
+                pm.remove("hand"); pm.remove("library_top");
+                for (String zone : List.of("battlefield", "exile")) {
+                    if (pm.get(zone) instanceof List<?> cards) for (Object co : cards) {
+                        if (co instanceof Map<?, ?> cm && Boolean.TRUE.equals(cm.get("face_down"))) ((Map<String, Object>) cm).remove("real_name");
+                    }
+                }
+            }
+        }
+        if (snap.get("activity") instanceof List<?> acts) {
+            List<Object> kept = new ArrayList<>();
+            for (Object a : acts) {
+                Object si = a instanceof Map<?, ?> am ? am.get("seat") : null;
+                if (!(si instanceof Number n) || n.intValue() == -1 || n.intValue() == seat.index) kept.add(a);
+            }
+            snap.put("activity", kept);
+        }
+    }
+
+    private Object spectatorView(GameSession g, Map<String, String> q, Seat player) {
+        String persp = player != null ? String.valueOf(player.index) : Optional.ofNullable(q.get("perspective")).orElse("all");
         Seat viewerSeat = null;
         if (!persp.equals("all")) {
             for (Seat s : g.seats) {
@@ -475,8 +522,9 @@ public final class HttpApi {
             if (viewerSeat == null) throw new ApiError(400, "Unknown perspective '" + persp + "'. Use all or a seat number.");
         }
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("lobby", g.lobbyJson(true, publicUrl));
+        m.put("lobby", g.lobbyJson(player == null, publicUrl));
         m.put("perspective", viewerSeat == null ? "all" : viewerSeat.index);
+        m.put("viewer", player == null ? "host" : "player");
         if (g.game != null) {
             try {
                 m.put("state", StateView.build(g.game, viewerSeat == null ? null : StateView.viewerOf(viewerSeat), false, g.seatNamesByPlayerId()));

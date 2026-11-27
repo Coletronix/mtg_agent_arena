@@ -118,6 +118,12 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .seatrow { display: grid; grid-template-columns: 64px minmax(0,1fr) 190px 160px 30px; gap: 8px; align-items: center; margin-bottom: 7px; }
 .seatrow > span { font-family: var(--title); font-weight: 700; color: #4a2c0c; }
 .seatrow input[type=text] { width: 100%; }
+.seatrow .s-deck { display: flex; gap: 6px; align-items: center; min-width: 0; font-family: var(--body); font-weight: 400; color: var(--ink-soft); }
+.seatrow .s-deck .s-url { flex: 1; min-width: 0; }
+.seatrow .s-src { flex: 0 0 auto; }
+.seatrow .s-rnd { display: none; flex: 1; min-width: 0; font-size: 13px; line-height: 1.2; }
+.seatrow.random .s-url { display: none; }
+.seatrow.random .s-rnd { display: block; }
 .seatrow .del { background: none; border: none; color: var(--ink-soft); font-size: 20px; cursor: pointer; }
 @media (max-width: 760px) { .seatrow { grid-template-columns: 1fr; } }
 .gamelist { width: 100%; border-collapse: collapse; }

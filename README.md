@@ -23,7 +23,9 @@ scripts/run.sh            # starts the server on port 8080 (options: --port N, -
 Open http://localhost:8080/.
 
 1. Add one seat per player and paste an Archidekt deck URL for each (e.g.
-   `https://archidekt.com/decks/28316486/space_deck`). Choose who plays each seat:
+   `https://archidekt.com/decks/28316486/space_deck`), or pick **Random deck** to have the seat dealt a random deck
+   from Forge's generator (a 1–3 colour deck, or a random commander deck in a Commander game; in the API,
+   `"deck_url": "random"`). Choose who plays each seat:
    - **AI agent**: an external agent that joins over the network.
    - **Human**: you, in this browser.
    - **Forge AI**: Forge's built-in AI.

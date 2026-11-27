@@ -65,6 +65,45 @@ public final class DeckImporter {
         throw new IllegalArgumentException("Not an Archidekt deck URL: " + url);
     }
 
+    /** A seat's deck_url asks for a random deck: "random", or "random:commander" / "random:constructed". */
+    public static boolean isRandom(String url) {
+        return url != null && url.trim().toLowerCase().startsWith("random");
+    }
+
+    /**
+     * A random deck from Forge's deck generator (cards its AI knows how to play): a 1-3 colour 60-card deck, or with
+     * {@code commander} a random legendary commander and a 100-card deck around it.
+     */
+    public static Result random(boolean commander) {
+        Deck deck = null;
+        for (int attempt = 0; attempt < 5 && (deck == null || deck.getMain().countAll() == 0); attempt++) {
+            deck = commander ? forge.deck.DeckgenUtil.generateCommanderDeck(true, forge.game.GameType.Commander)
+                    : forge.deck.DeckgenUtil.getRandomColorDeck(true);
+        }
+        if (deck == null) throw new RuntimeException("Forge could not generate a random deck.");
+        int mask = 0;
+        for (Map.Entry<PaperCard, Integer> e : deck.getMain()) mask |= e.getKey().getRules().getColor().getColor();
+        var cmd = deck.get(DeckSection.Commander);
+        List<String> cmdNames = new ArrayList<>();
+        if (cmd != null) for (Map.Entry<PaperCard, Integer> e : cmd) { cmdNames.add(e.getKey().getName()); mask |= e.getKey().getRules().getColorIdentity().getColor(); }
+        String colours = colourWords(mask);
+        String name = commander && !cmdNames.isEmpty() ? "Random: " + String.join(" & ", cmdNames) : "Random " + colours + " deck";
+        deck.setName(name);
+        Result r = new Result(deck, name, "random" + (commander ? ":commander" : ""), !cmdNames.isEmpty());
+        r.commanders.addAll(cmdNames);
+        r.mainCount = deck.getMain().countAll();
+        return r;
+    }
+
+    private static String colourWords(int mask) {
+        String[] names = {"white", "blue", "black", "red", "green"};
+        byte[] bits = {forge.card.MagicColor.WHITE, forge.card.MagicColor.BLUE, forge.card.MagicColor.BLACK, forge.card.MagicColor.RED, forge.card.MagicColor.GREEN};
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < 5; i++) if ((mask & bits[i]) != 0) out.add(names[i]);
+        if (out.size() == 5) return "five-colour";
+        return out.isEmpty() ? "colourless" : String.join("-", out);
+    }
+
     public static Result fromUrl(String url) throws Exception {
         String id = deckId(url.trim());
         Path cache = Config.dataDir().resolve("deck-cache").resolve(id + ".json");

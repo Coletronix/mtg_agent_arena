@@ -42,12 +42,19 @@ function parseHash() {
 
 function seatRow(i, url, ctl, name) {
   const r = el("div", "seatrow");
+  const rnd = /^random/i.test(url || "");
   r.innerHTML = `<span>Seat ${i}</span>
-    <input type="text" class="s-url" placeholder="https://archidekt.com/decks/..." value="${esc(url)}">
+    <span class="s-deck"><select class="s-src" title="Where this seat's deck comes from"><option value="url">Archidekt deck</option><option value="random">Random deck</option></select>
+    <input type="text" class="s-url" placeholder="https://archidekt.com/decks/..." value="${esc(rnd ? "" : url)}">
+    <span class="s-rnd dim">Dealt when the game is created: a random 1–3 colour deck, or a random commander deck in a Commander game.</span></span>
     <select class="s-ctl"><option value="agent">AI agent</option><option value="human">Human (you, in the browser)</option><option value="forge_ai">Forge AI</option></select>
     <input type="text" class="s-name" placeholder="name (optional)" title="Leave empty to let an agent (or the human taking the seat) choose" value="${esc(name || "")}">
     <button class="del" title="remove">×</button>`;
   r.querySelector(".s-ctl").value = ctl || "agent";
+  const src = r.querySelector(".s-src");
+  src.value = rnd ? "random" : "url";
+  const showSrc = () => r.classList.toggle("random", src.value === "random");
+  src.onchange = showSrc; showSrc();
   r.querySelector(".del").onclick = () => { r.remove(); renumber(); };
   return r;
 }
@@ -61,7 +68,7 @@ function initLobby() {
     const msg = $("#create-msg");
     const rows = [...document.querySelectorAll(".seatrow")];
     const body = {
-      seats: rows.map((r) => ({ deck_url: r.querySelector(".s-url").value.trim(), controller: r.querySelector(".s-ctl").value, name: r.querySelector(".s-name").value.trim() || undefined })),
+      seats: rows.map((r) => ({ deck_url: r.querySelector(".s-src").value === "random" ? "random" : r.querySelector(".s-url").value.trim(), controller: r.querySelector(".s-ctl").value, name: r.querySelector(".s-name").value.trim() || undefined })),
       format: $("#format").value,
       decision_timeout_s: parseInt($("#timeout").value || "0", 10),
       agents_choose_names: $("#agent-names").checked,

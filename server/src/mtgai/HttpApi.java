@@ -231,11 +231,13 @@ public final class HttpApi {
             JsonObject so = e.getAsJsonObject();
             seatDefs.add(so);
             String url = Json.str(so, "deck_url");
-            if (url == null || url.isBlank()) throw new ApiError(400, "Every seat needs a \"deck_url\".");
-            decks.add(deckPool.submit(() -> DeckImporter.fromUrl(url)));
+            if (url == null || url.isBlank()) throw new ApiError(400, "Every seat needs a \"deck_url\" (an Archidekt link, or \"random\").");
+            // random decks are generated once the format is known (below)
+            decks.add(DeckImporter.isRandom(url) ? null : deckPool.submit(() -> DeckImporter.fromUrl(url)));
         }
         List<DeckImporter.Result> results = new ArrayList<>();
         for (int i = 0; i < decks.size(); i++) {
+            if (decks.get(i) == null) { results.add(null); continue; }
             try {
                 results.add(decks.get(i).get(90, TimeUnit.SECONDS));
             } catch (ExecutionException e) {
@@ -243,6 +245,24 @@ public final class HttpApi {
             }
         }
         String format = Optional.ofNullable(Json.str(b, "format")).orElse("auto").toLowerCase();
+        // a random deck is a commander deck in a commander game: asked for, or when every other deck has a commander
+        List<DeckImporter.Result> fixed = results.stream().filter(Objects::nonNull).toList();
+        boolean randomCommander = format.equals("commander") || (format.equals("auto") && !fixed.isEmpty() && fixed.stream().allMatch(r -> r.hasCommander));
+        List<Future<DeckImporter.Result>> randoms = new ArrayList<>();
+        for (int i = 0; i < results.size(); i++) {
+            if (results.get(i) != null) { randoms.add(null); continue; }
+            String url = Json.str(seatDefs.get(i), "deck_url").trim().toLowerCase();
+            boolean cmd = url.endsWith(":commander") || (!url.endsWith(":constructed") && randomCommander);
+            randoms.add(deckPool.submit(() -> DeckImporter.random(cmd)));
+        }
+        for (int i = 0; i < randoms.size(); i++) {
+            if (randoms.get(i) == null) continue;
+            try {
+                results.set(i, randoms.get(i).get(90, TimeUnit.SECONDS));
+            } catch (ExecutionException e) {
+                throw new ApiError(400, "Seat " + i + ": could not generate a random deck: " + e.getCause().getMessage());
+            }
+        }
         boolean allCommander = results.stream().allMatch(r -> r.hasCommander);
         GameType type;
         switch (format) {

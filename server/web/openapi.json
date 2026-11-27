@@ -176,7 +176,8 @@
            "type": "object",
            "properties": {
             "deck_url": {
-             "type": "string"
+             "type": "string",
+             "description": "An Archidekt deck URL, or \"random\" for a random deck (a commander deck when the game is Commander; \"random:commander\" / \"random:constructed\" force one)."
             },
             "controller": {
              "type": "string",

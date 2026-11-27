@@ -32,6 +32,13 @@
             <option value="off">Off</option>
           </select>
         </label>
+        <label title="Where moves are announced: a big banner in the middle of the table, or small notes at its side that don't cover the board">Announce as
+          <select id="annstyle">
+            <option value="auto">Auto (notes while you play)</option>
+            <option value="center">Banner in the middle</option>
+            <option value="side">Notes at the side</option>
+          </select>
+        </label>
         <label title="Card size on the table">Card size
           <select id="cardsize">
             <option value="0.85">Small</option>
@@ -101,6 +108,7 @@
       <svg id="arrows" class="arrows"></svg>
       <div id="fx" class="fx"></div>
       <div id="banner" class="banner hidden"></div>
+      <div id="feed" class="feednotes"></div>
       <div id="replaymark" class="replaymark hidden">Replay</div>
       <div id="gameover" class="gameover hidden"></div>
     </div>
@@ -146,7 +154,8 @@
       <div><span class="key atk"></span> <b>Red arrows</b> are attacks. <span class="key blk"></span> <b>Blue arrows</b> are blocks. <span class="key tgt"></span> <b>Gold arrows</b> show what a spell or ability is aimed at.</div>
       <div><b>The stack</b> (middle right) holds spells and abilities waiting to happen. The top one resolves first.</div>
       <div><b>The strip across the middle</b> shows the steps of the turn; the lit step is the current one. Hover over a step to learn what happens in it.</div>
-      <div><b>Announcements.</b> Each move is announced in the middle of the table with the player's own reasoning. Change their pace under <i>View</i> at the top if it is too fast or too slow.</div>
+      <div><b>Announcements.</b> Each move is announced with the player's own reasoning: as a banner in the middle of the table, or (while you play a seat) as small notes at the side. Change their style and pace under <i>View</i>.</div>
+      <div><b>Chains of effects.</b> In the chronicle, triggered abilities say what set them off (⚡ … because …) and what a resolving spell or ability did is indented under it (↳). Spells that leave the stack stay there a moment marked <i>✓ Done</i>; point at a stack entry to light up its source and targets.</div>
       <div><b>Replay.</b> Use the bar under the table to scrub back through the game, or press ▶ to replay it with every move announced again.</div>
       <div><b>Hover any card</b> to read it in full. Card names in the chronicle light up the card on the table.</div>
     </div>

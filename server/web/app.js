@@ -548,14 +548,40 @@ function actorOf(text) {
   return best;
 }
 
+/**
+ * Following chains of effects: each log line remembers what most recently started something (a spell, an ability,
+ * an attack, a resolution), so triggers are told as caused by it and the results of a resolving spell or ability
+ * (damage, life, cards moving) are nested under it in the chronicle.
+ */
+const chain = { cause: null, resolving: null };
+
 function narrateLog(e, covered) {
   const t = e.text || "";
   if (e.type === "mana") return null;
-  if (e.type === "turn") return { turnHead: plain(t), time: Date.now() };
+  if (e.type === "turn") { chain.cause = chain.resolving = null; return { turnHead: plain(t), time: Date.now() }; }
   if (e.type === "land" && /^\S.* picked \{/.test(t)) return null; // a mana colour choice, logged as a land play
   const actor = actorOf(t);
   const forge = actor && !covered.has(actor.seat); // this seat's moves are told from the log
+  const ids = [...t.matchAll(/\((c\d+)/g)].map((m) => m[1]);
+  if (e.type === "stack_add" && actor && / triggered /.test(t)) {
+    // a triggered ability: told for every player (nobody chose it), as caused by what came just before
+    const body = t.slice(actor.name.length + 1).replace(/^triggered /, "");
+    const because = chain.resolving || chain.cause;
+    const ev = { seat: actor.seat, html: `⚡ triggers ${rich(body)}` + (because ? `<span class="because"> — because ${because.html}</span>` : ""), cards: ids, time: Date.now(), minor: true, chain: 1, title: "triggers " + shorten(plain(body), 70) };
+    return ev;
+  }
+  if (e.type === "stack_resolve") {
+    // "Source (c12) - effect" / "Spell name - Creature 2 / 2" / "trigger text [Card: Source (c12)]"
+    // (a trigger's "[Card: …]" names what set it off, not its source: it is dropped)
+    const what = t.replace(/\s*\[Card:[\s\S]*$/, "").trim();
+    const html = rich(shorten(what, 160));
+    const name = what.split(" - ")[0].replace(/:.*$/, "");
+    chain.resolving = { html: `${rich(shorten(name, 70))} resolved` };
+    return { seat: -1, html: `✓ resolves: ${html}`, minor: true, event: true, resolve: true, time: Date.now(), cards: ids };
+  }
   if (e.type === "stack_add" || e.type === "land") {
+    chain.resolving = null;
+    chain.cause = { html: `${actor ? esc(actor.name) + " " : ""}${rich(shorten(t.slice(actor ? actor.name.length + 1 : 0).replace(/ targeting .*/, ""), 70))}` };
     if (!forge) return null; // already narrated from the player's own answer, with its reasoning
     const ids = [...t.matchAll(/\((c\d+)/g)].map((m) => m[1]);
     const body = t.slice(actor.name.length + 1);
@@ -567,6 +593,8 @@ function narrateLog(e, covered) {
     return ev;
   }
   if (e.type === "combat") {
+    chain.resolving = null;
+    if (/assigned .* to attack/.test(t)) chain.cause = { html: "of the attack" };
     if (forge && /assigned .* to attack/.test(t)) {
       const m = t.match(/assigned (.*) to attack (.*)\.?$/);
       return { seat: actor.seat, title: "attacks with " + shorten(plain(m ? m[1] : t), 60), sub: m ? "→ " + plain(m[2]).replace(/\.$/, "") : "", html: rich(t.slice(actor.name.length + 1)), cards: [...t.matchAll(/\((c\d+)/g)].map((x) => x[1]), banner: true, time: Date.now() };
@@ -577,8 +605,10 @@ function narrateLog(e, covered) {
     return null;
   }
   if (e.type === "damage" || e.type === "zone_change" || e.type === "life" || e.type === "game_outcome") {
-    if (/^Send countered spell/.test(t)) return { seat: -1, html: "A spell was countered.", minor: true, event: true, time: Date.now() };
-    return { seat: actor ? actor.seat : -1, html: rich(t), minor: true, event: true, time: Date.now() };
+    // results of a resolving spell or ability sit under it
+    const nest = chain.resolving && e.type !== "game_outcome" ? 1 : 0;
+    if (/^Send countered spell/.test(t)) return { seat: -1, html: "A spell was countered.", minor: true, event: true, time: Date.now(), chain: nest };
+    return { seat: actor ? actor.seat : -1, html: rich(t), minor: true, event: true, time: Date.now(), chain: nest };
   }
   return null;
 }
@@ -597,7 +627,7 @@ const chron = {
       if (box.lastElementChild?.classList.contains("turnhead")) box.lastElementChild.remove();
       box.append(el("div", "turnhead", esc(ev.turnHead)));
     } else {
-      const d = el("div", "ce" + (ev.minor ? " minor" : "") + (ev.info ? " info" : "") + (quiet ? "" : " newest"));
+      const d = el("div", "ce" + (ev.minor ? " minor" : "") + (ev.info ? " info" : "") + (ev.chain ? " chained" : "") + (ev.resolve ? " resolve" : "") + (quiet ? "" : " newest"));
       if (ev.seat >= 0) d.style.setProperty("--sc", seatColor(ev.seat));
       const time = ev.time ? new Date(ev.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
       const who = ev.seat >= 0 && !ev.event ? `<span class="who">${esc(seatName(ev.seat))}</span>` : "";
@@ -1137,7 +1167,7 @@ function renderBoard(s, opts = {}) {
   }
 
   // 4. the stack
-  renderStack(s, used, onBattlefield);
+  renderStack(s, used, onBattlefield, !!opts.animate);
 
   // 5. cards that left every visible zone drift away (and leave their rows before the rows are measured)
   const gone = [];
@@ -1361,17 +1391,23 @@ function say(pid, text, who) {
 
 const stackWraps = new Map();
 
-function renderStack(s, used, onBattlefield) {
+function renderStack(s, used, onBattlefield, animate) {
   const box = $("#stack");
   const zone = $("#stackzone");
-  zone.classList.toggle("empty", !s.stack.length);
   // a card stands for a stack item only while it is on the stack
   for (const e of els.values()) if (e.dataset.stack) delete e.dataset.stack;
   const inPlay = new Set(onBattlefield.keys());
   for (const p of s.players) for (const z of ["graveyard", "command_zone", "hand", "exile"]) for (const c of p[z] || []) inPlay.add(c.id);
   const items = s.stack.map((si, i) => {
     let wrap = stackWraps.get(si.id);
-    if (!wrap) { wrap = el("div", "sitem", `<div class="sslot"></div><div class="sinfo"><span class="sorder"></span><div class="scap"></div><div class="swho"></div></div>`); stackWraps.set(si.id, wrap); }
+    if (!wrap) {
+      wrap = el("div", "sitem", `<div class="sslot"></div><div class="sinfo"><span class="sorder"></span><div class="scap"></div><div class="swho"></div></div>`);
+      stackWraps.set(si.id, wrap);
+      // pointing at an item lights up where it came from and what it is aimed at
+      wrap.onmouseenter = () => { for (const n of stackTrace(wrap._si)) n.classList.add("spot"); };
+      wrap.onmouseleave = () => { for (const n of document.querySelectorAll(".card.spot, .plate.spot")) n.classList.remove("spot"); };
+    }
+    wrap._si = si;
     wrap.style.setProperty("--sc", pidColor(si.controller));
     const src = si.source;
     let cardNode;
@@ -1392,14 +1428,53 @@ function renderStack(s, used, onBattlefield) {
     setText($(".sorder", wrap), i === 0 ? "Resolves next" : `${i + 1}${i === 1 ? "nd" : i === 2 ? "rd" : "th"} to resolve`);
     $(".sorder", wrap).classList.toggle("next", i === 0);
     if (cardNode.parentElement !== slot) slot.replaceChildren(cardNode);
+    wrap._snap = cardNode;
     setHTML($(".scap", wrap), rich(si.text));
     $(".scap", wrap).title = plain(si.text);
     setHTML($(".swho", wrap), `<span style="color:${pidColor(si.controller)}">${esc(playerName(si.controller))}</span>`);
     return wrap;
   });
   const live = new Set(s.stack.map((si) => si.id));
-  for (const k of [...stackWraps.keys()]) if (!live.has(k)) { stackWraps.get(k).remove(); stackWraps.delete(k); }
-  items.forEach((w, i) => { if (box.children[i] !== w) box.insertBefore(w, box.children[i] || null); });
+  for (const k of [...stackWraps.keys()]) {
+    if (live.has(k)) continue;
+    const w = stackWraps.get(k);
+    stackWraps.delete(k);
+    // what just left the stack stays a moment, marked done, so a chain can be seen unwinding instead of vanishing
+    if (animate && !replay.on) retireStackItem(w); else w.remove();
+  }
+  const done = [...box.querySelectorAll(".sitem.gone")];
+  [...done, ...items].forEach((w, i) => { if (box.children[i] !== w) box.insertBefore(w, box.children[i] || null); });
+  zone.classList.toggle("empty", !s.stack.length && !done.length);
+  zone.classList.toggle("settling", !s.stack.length && done.length > 0);
+}
+
+function retireStackItem(w) {
+  const slot = $(".sslot", w);
+  const snap = w._snap ? w._snap.cloneNode(true) : null;
+  if (snap) { snap.classList.remove("selectable", "chosen", "spot", "flash"); snap.removeAttribute("data-stack"); snap.style.cssText = ""; snap.onclick = null; slot.replaceChildren(snap); }
+  else slot.replaceChildren();
+  w.classList.add("gone");
+  setText($(".sorder", w), "✓ Done");
+  $(".sorder", w).classList.remove("next");
+  const pace = PACE[settings.pace] || 1;
+  setTimeout(() => {
+    w.classList.add("leaving");
+    setTimeout(() => {
+      w.remove();
+      const zone = $("#stackzone");
+      if (!$("#stack .sitem")) { zone.classList.add("empty"); zone.classList.remove("settling"); }
+    }, 400);
+  }, Math.max(1800, 3600 * pace));
+}
+
+/** Where a stack item came from (its card on the table) and what it targets. */
+function stackTrace(si) {
+  if (!si) return [];
+  const out = [];
+  const src = si.source && els.get(si.source.id);
+  if (src && !src.closest("#stack")) out.push(src);
+  for (const t of si.targets || []) out.push(...refNodes(t));
+  return out;
 }
 
 // ---------------------------------------------------------------- arrows
@@ -1503,7 +1578,7 @@ function floater(anchor, text, cls) {
 
 const announcer = {
   q: [], busy: false, cur: null,
-  clear() { this.q = []; this.busy = false; $("#banner").classList.add("hidden"); clearTimeout(this.t); updateGameOver(); },
+  clear() { this.q = []; this.busy = false; $("#banner").classList.add("hidden"); $("#feed").replaceChildren(); clearTimeout(this.t); updateGameOver(); },
   push(ev) {
     if (settings.pace === "off") { if (ev.reasoning && ev.seat >= 0) say(S.seats[ev.seat]?.player_id, ev.reasoning, seatName(ev.seat)); return; }
     // falling behind: first drop minor notes, then old turn banners; real moves (Forge AI's included, which carry no
@@ -1524,6 +1599,15 @@ const announcer = {
     const hurry = this.q.length > 8 ? 0.4 : this.q.length > 3 ? 0.55 : this.q.length > 1 ? 0.8 : 1;
     const seat = ev.seat >= 0 ? S.seats[ev.seat] : null;
     const pid = seat?.player_id;
+    if (annStyle() === "side") {
+      // notes don't cover the table, so they can follow each other quickly; each stays a while to be read
+      b.classList.add("hidden");
+      feedNote(ev, pace);
+      for (const id of ev.cards || []) { const e = els.get(id); if (e) { e.classList.add("spot"); setTimeout(() => e.classList.remove("spot"), 1800 * pace); } }
+      if (ev.reasoning && pid) say(pid, ev.reasoning, seatName(ev.seat));
+      this.t = setTimeout(() => this.next(), (ev.turn ? 700 : 1100) * pace * hurry);
+      return;
+    }
     const pos = pid ? seatEls.get(pid)?.pos : null;
     b.className = "banner" + (ev.turn ? " turn" : "") + " in-" + (pos || "mid");
     b.style.setProperty("--sc", ev.seat >= 0 ? seatColor(ev.seat) : "var(--gilt)");
@@ -1543,6 +1627,35 @@ const announcer = {
   },
 };
 const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/** Where moves are announced: "center" (a banner over the table) or "side" (small notes that don't cover it). */
+function annStyle() {
+  const v = settings.ann || "auto";
+  if (v !== "auto") return v;
+  return playingSeat(S.game) != null && !replay.on ? "side" : "center";
+}
+
+/** A small note at the side of the table: who did what (and why), staying a while without covering the board. */
+function feedNote(ev, pace) {
+  const box = $("#feed");
+  const n = el("div", "fnote" + (ev.turn ? " fturn" : ""));
+  n.style.setProperty("--sc", ev.seat >= 0 ? seatColor(ev.seat) : "var(--gilt)");
+  const cid = (ev.cards || []).find((id) => known.has(id));
+  n.innerHTML = (cid && !ev.turn ? `<div class="fimg"><div class="face" style="position:absolute;inset:0"></div></div>` : "") +
+    `<div class="ftxt"><div class="fwho">${ev.turn ? esc(ev.sub || "") : esc(seatName(ev.seat))}</div><div class="ftitle">${esc(ev.turn ? ev.title : capital(ev.title || plain(ev.html || "")))}</div>` +
+    (!ev.turn && (ev.subHTML || ev.sub) ? `<div class="fsub">${ev.subHTML || esc(ev.sub)}</div>` : "") +
+    (ev.reasoning ? `<div class="fwhy">${richReasoning(shorten(ev.reasoning, 220))}</div>` : "") + `</div>`;
+  if (cid) { fillFace($(".fimg .face", n), known.get(cid)); n.dataset.card = cid; }
+  // pointing at a note shows its card in full and lights it up on the table
+  n.onmouseenter = (e) => { if (cid) { els.get(cid)?.classList.add("spot"); showPreview(known.get(cid), e, ""); } n.classList.add("hold"); };
+  n.onmousemove = movePreview;
+  n.onmouseleave = () => { if (cid) els.get(cid)?.classList.remove("spot"); hidePreview(); n.classList.remove("hold"); };
+  box.prepend(n);
+  while (box.children.length > 4) box.lastElementChild.remove();
+  const life = (ev.turn ? 5000 : 9000 + Math.min(8000, (ev.reasoning || "").length * 40)) * Math.max(pace, 0.6);
+  const fade = () => { if (n.classList.contains("hold")) { n._t = setTimeout(fade, 1500); return; } n.classList.add("out"); setTimeout(() => n.remove(), 500); };
+  n._t = setTimeout(fade, life);
+}
 
 // ================================================================ waiting on / force concede
 
@@ -2248,6 +2361,8 @@ function initControls() {
     requestAnimationFrame(() => window.scrollTo({ top: $("#mine").getBoundingClientRect().top + scrollY - 56, behavior: "smooth" }));
   };
   $("#pace").value = settings.pace;
+  $("#annstyle").value = settings.ann || "auto";
+  $("#annstyle").onchange = (e) => { settings.ann = e.target.value; saveSettings(); $("#banner").classList.add("hidden"); $("#feed").replaceChildren(); };
   $("#cardsize").value = settings.size;
   $("#opt-images").checked = settings.images;
   $("#pace").onchange = (e) => { settings.pace = e.target.value; saveSettings(); if (settings.pace === "off") announcer.clear(); };

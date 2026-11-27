@@ -648,3 +648,35 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .seat.compact .plate .peffects { max-height: 36px; overflow: hidden; }
 /* while live, the Live button is lit but has nothing to do */
 .btn.live.on:disabled { filter: none; color: #fff4e0; cursor: default; }
+
+/* ------------------------------------------------------------------ chains of effects in the chronicle */
+.ce.chained { margin-left: 16px; position: relative; border-left-style: dashed; }
+.ce.chained::before { content: "↳"; position: absolute; left: -15px; top: 2px; color: var(--gilt-lo); font-weight: 700; }
+.ce.resolve { border-left-color: var(--gilt-lo); color: #4a3a20; }
+.ce.resolve .what { font-style: italic; }
+.ce .because { color: var(--ink-soft); font-style: italic; }
+/* what just left the stack lingers, faded and marked done */
+.stack-cards .sitem.gone { opacity: .55; background: rgba(120,160,110,.12); border-left-color: #7fa65a; transition: opacity .4s; }
+.stack-cards .sitem.gone .sorder { color: #cfe6b0; border-color: #7fa65a; background: none; }
+.stack-cards .sitem.leaving { opacity: 0; }
+.stackzone.settling { opacity: .85; }
+.stack-cards .sitem:not(.gone) { cursor: help; }
+.plate.spot { box-shadow: 0 0 0 3px var(--gilt-hi), 0 0 22px 8px rgba(243,220,143,.85) !important; }
+
+/* ------------------------------------------------------------------ announcements as small notes at the side */
+.feednotes { position: absolute; z-index: 47; left: 12px; bottom: calc(50% + 28px); width: min(270px, 40%); display: flex; flex-direction: column-reverse; gap: 6px; pointer-events: none; }
+.fnote { pointer-events: auto; display: flex; gap: 8px; align-items: flex-start; padding: 5px 8px 6px 6px; color: var(--ink); font-size: 13px; line-height: 1.25;
+  background: radial-gradient(ellipse at 30% 20%, #fffbe8, var(--parch) 60%, var(--parch2)); border: 1px solid #4a3410; border-left: 5px solid var(--sc, var(--gilt)); border-radius: 3px;
+  box-shadow: 0 4px 12px rgba(0,0,0,.6); animation: notein .35s ease-out both; transition: opacity .5s, transform .5s; overflow-wrap: anywhere; min-width: 0; }
+.fnote:not(:first-child) { opacity: .8; }
+.fnote:hover, .fnote.hold { opacity: 1; }
+.fnote.out { opacity: 0; transform: translateX(-12px); }
+@keyframes notein { from { opacity: 0; transform: translateX(-16px); } }
+.fnote .fimg { flex: 0 0 auto; position: relative; width: 38px; height: 53px; border-radius: 3px; overflow: hidden; --cw: 38px; --ch: 53px; background: #111; }
+.fnote .ftxt { min-width: 0; flex: 1; }
+.fnote .fwho { font-family: var(--title); font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--sc, var(--ink-soft)); }
+.fnote .ftitle { font-family: var(--title); font-weight: 700; font-size: 13px; color: #2a1606; }
+.fnote .fsub { font-size: 12px; color: #4b3417; }
+.fnote .fwhy { font-size: 12.5px; font-style: italic; color: #3a250c; margin-top: 2px; border-left: 2px solid var(--sc, var(--gilt)); padding-left: 6px; }
+.fnote.fturn { justify-content: center; text-align: center; border-left-width: 1px; }
+.fnote.fturn .ftitle { font-size: 15px; }

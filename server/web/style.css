@@ -196,7 +196,10 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
   grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
   grid-template-areas: "hand hand plate" "piles back cmd" "exile front cmd"; }
 .seat.active { border-color: var(--gilt); box-shadow: inset 0 0 26px rgba(243,220,143,.14), 0 0 0 1px rgba(243,220,143,.5), 0 0 18px rgba(243,220,143,.18); }
-.seat.lost { filter: grayscale(.85) brightness(.6); }
+.seat.lost { filter: grayscale(.85) brightness(.6); flex: 0 0 240px; grid-template: auto / 1fr !important; grid-template-areas: "plate" !important; align-content: center; }
+.seat.lost > :not(.a-plate) { display: none !important; }
+.seat.lost .a-plate { grid-area: plate !important; width: auto !important; justify-self: stretch !important; }
+.seats-row.allgone { flex: 0 0 auto; }
 .seat .a-front { grid-area: front; } .seat .a-back { grid-area: back; } .seat .a-hand { grid-area: hand; }
 .seat .a-cmd { grid-area: cmd; } .seat .a-plate { grid-area: plate; } .seat .a-piles { grid-area: piles; } .seat .a-exile { grid-area: exile; }
 .rowc { display: flex; align-items: center; min-width: 0; min-height: 0; position: relative; }
@@ -204,9 +207,9 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
    which browsers lay out wrongly with overlapping negative margins) */
 .a-back { gap: 18px; justify-content: space-between; }
 .seat.top .a-back { flex-direction: row-reverse; }
-.a-back .lands, .a-back .others { display: flex; align-items: center; min-width: 0; }
-.a-back .others { justify-content: flex-end; }
-.seat.top .a-back .others { justify-content: flex-end; }
+.a-back .lands, .a-back .others { display: flex; align-items: center; min-width: 0; flex-shrink: 0; }
+/* inner rows are sized to their cards by the layout code, so their cards simply start at the left edge */
+.a-back .lands, .a-back .others, .a-front .others { justify-content: flex-start; }
 .a-front { justify-content: center; }
 .a-front .others { display: flex; align-items: center; margin-left: 18px; }
 .seat.top .a-front .others { margin-left: 0; margin-right: 18px; }
@@ -386,7 +389,7 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 /* hands */
 .a-hand { display: flex; align-items: flex-end; min-height: 0; padding: 0 4px; justify-content: center; }
 .seat.top .a-hand { align-items: flex-start; }
-.hand-cards { display: flex; align-items: flex-end; justify-content: center; min-width: 0; position: relative; }
+.hand-cards { display: flex; align-items: flex-end; justify-content: flex-start; min-width: 0; position: relative; flex-shrink: 0; }
 .a-hand .card { --cw: var(--hcw); --ch: var(--hch); }
 .a-hand .card:hover { z-index: 30; }
 .seat.bottom .a-hand .card:hover { --lift: calc(var(--hch) * -.22); }

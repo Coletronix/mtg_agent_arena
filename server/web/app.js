@@ -900,18 +900,21 @@ const groupKey = (c) => (c.counters || c.damage || c.attacking || c.blocking || 
 /** Sizes the cards so both sides of the table fit the window. */
 function fitSizes(layout) {
   const table = $("#table");
-  const rows = (layout.top.length ? 1 : 0) + (layout.bottom.length ? 1 : 0);
-  const avail = table.clientHeight - 16 - (rows > 1 ? 54 : 0);
+  // defeated players only keep their nameplate, so they take no card room
+  const top = layout.top.filter((p) => !p.has_lost), bottom = layout.bottom.filter((p) => !p.has_lost);
+  const gone = (layout.top.length && !top.length ? 1 : 0) + (layout.bottom.length && !bottom.length ? 1 : 0);
+  const rows = (top.length ? 1 : 0) + (bottom.length ? 1 : 0);
+  const avail = table.clientHeight - 16 - (rows + gone > 1 ? 54 : 0) - gone * 90;
   const seatH = avail / Math.max(1, rows) - 14;
   // front + back rows of full cards, plus the hand row (smaller cards) and the nameplate
   let ch = Math.min((seatH - 12) / 2.72, (seatH - 78) / 2);
   // ...and narrow enough that a seat's battlefield holds about five cards side by side: several players sharing
   // a side of the table get narrower seats (compact: commander card + small piles; otherwise a 180px+ column + piles)
   const tableW = table.clientWidth - 20;
-  for (const list of [layout.top, layout.bottom]) {
+  for (const [list, all] of [[top, layout.top], [bottom, layout.bottom]]) {
     if (!list.length) continue;
-    const seatW = tableW / list.length - (list.length - 1) * 10 - 16;
-    const maxCw = list.length > 1 ? (seatW - 50) / 7.4 : (seatW - 220) / 7.2;
+    const seatW = (tableW - (all.length - list.length) * 250) / list.length - (list.length - 1) * 10 - 16;
+    const maxCw = list.length > 1 ? (seatW - 50) / 6.2 : (seatW - 220) / 6;
     ch = Math.min(ch, maxCw * 1.396);
   }
   ch *= parseFloat(settings.size || "1");
@@ -951,10 +954,12 @@ function squeeze(container, cards, avail, sz, maxOverlap = 0.62) {
   cards.forEach((c, i) => { c.style.marginLeft = i === 0 ? "0px" : (base[i] === gap ? gap + extra : base[i]) + "px"; c.style.marginRight = ""; });
   // a still-too-long row of groups/attachments gets shrunk as a whole
   const after = total + extra * free;
-  // inner rows get their width explicitly: browsers mis-measure right-to-left rows with overlapping (negative) margins
-  if (!container.classList.contains("rowc")) container.style.width = cards.length ? Math.max(0, Math.round(after)) + "px" : "";
-  container.style.transform = after > avail + 2 && avail > 0 ? `scale(${Math.max(0.42, avail / after)})` : "";
-  container.style.transformOrigin = container.closest(".seat.top") ? "right center" : "left center";
+  const scale = after > avail + 2 && avail > 0 ? Math.max(0.3, avail / after) : 1;
+  container.style.transform = scale < 1 ? `scale(${scale})` : "";
+  // inner rows (lands, other permanents, hand) take exactly the room their cards show, shrunk or not, and shrink
+  // from their left edge; a whole battlefield row shrinks about its middle
+  if (!container.classList.contains("rowc")) container.style.width = cards.length ? Math.max(0, Math.round(after * scale)) + "px" : "";
+  container.style.transformOrigin = container.classList.contains("rowc") ? "center center" : "left center";
 }
 
 /** Card backs of a hidden hand, each peeking out a little from under the one before. */
@@ -1000,10 +1005,13 @@ function renderBoard(s, opts = {}) {
     list.forEach((p, i) => {
       const rec = seatEls.get(p.id) || buildSeat(p.id);
       rec.pos = pos;
-      // several players sharing a side of the table get a compact seat: small piles, commander card only
-      rec.root.className = "seat " + pos + (list.length > 1 ? " compact" : "");
+      // several players sharing a side of the table get a compact seat: small piles, commander card only;
+      // a defeated player shrinks to their nameplate and leaves the room to those still playing
+      const alive = list.filter((x) => !x.has_lost).length;
+      rec.root.className = "seat " + pos + (alive > 1 ? " compact" : "") + (p.has_lost ? " lost" : "");
       if (row.children[i] !== rec.root) row.insertBefore(rec.root, row.children[i] || null);
     });
+    row.classList.toggle("allgone", list.length > 0 && list.every((x) => x.has_lost));
   }
   const sz = fitSizes(layout);
 
@@ -1136,8 +1144,11 @@ function renderBoard(s, opts = {}) {
     const share = lw + ow > 0 ? lw / (lw + ow) : 0.5;
     // lands are read less closely than other permanents, so they may overlap further before the row shrinks
     if (!up) {
-      squeeze(rec.lands, lc, Math.max(sz.cw, backW * (lw + ow > backW ? share : 1)), sz, 0.76);
-      squeeze(rec.others, oc, Math.max(sz.cw, backW * (lw + ow > backW ? 1 - share : 1)), sz);
+      // the two halves of a crowded back row always add up to the row: neither pushes the other out
+      const crowded = lw + ow > backW;
+      const lAvail = !crowded ? backW : !oc.length ? backW : !lc.length ? 0 : Math.min(backW - sz.cw, Math.max(sz.cw, backW * share));
+      squeeze(rec.lands, lc, lAvail, sz, 0.76);
+      squeeze(rec.others, oc, crowded ? backW - lAvail : backW, sz);
     }
     const hc = [...rec.hand.children];
     const hsz = { cw: parseFloat(rec.root.style.getPropertyValue("--hcw")), ch: parseFloat(rec.root.style.getPropertyValue("--hch")) };

@@ -767,24 +767,37 @@ function movePreview(e) {
 }
 function hidePreview() { $("#preview").classList.add("hidden"); previewOwner = null; }
 
+/** Opens a pile (graveyard, exile, top of library) in a small window beside it; clicking the pile again closes it. */
 function openPile(title, cards, anchor) {
   const pop = $("#popover");
+  if (!pop.classList.contains("hidden") && pop._anchor === anchor) { pop.classList.add("hidden"); pop._anchor = null; return; }
+  pop._anchor = anchor;
   pop.className = "popover parchment";
-  pop.innerHTML = `<h3>${esc(title)}</h3><button class="btn small pclose">Close</button>`;
+  const head = el("div", "phead", `<h3>${esc(title)} <span class="pcount">${cards.length} card${cards.length === 1 ? "" : "s"}</span></h3>`);
+  const close = el("button", "btn small pclose", "Close");
+  close.onclick = () => { pop.classList.add("hidden"); pop._anchor = null; };
+  head.append(close);
   const grid = el("div", "pgrid");
   if (!cards.length) grid.append(el("div", "dim", "Empty."));
-  for (const c0 of [...cards].reverse()) {
+  [...cards].reverse().forEach((c0, i) => {
     const c = { ...(known.get(c0.id) || {}), ...c0 };
     const d = el("div", "card"); d.innerHTML = `<div class="face"></div><div class="badges"></div>`;
     fillFace(d.firstElementChild, c);
-    if (!isBack(c)) { d.onmouseenter = (e) => showPreview(c, e); d.onmousemove = movePreview; d.onmouseleave = hidePreview; }
-    grid.append(d);
-  }
-  pop.append(grid);
-  $(".pclose", pop).onclick = () => pop.classList.add("hidden");
+    if (!isBack(c)) { d.onmouseenter = (e) => showPreview(c, e, "", d); d.onmousemove = movePreview; d.onmouseleave = hidePreview; }
+    const cell = el("div", "pcell");
+    cell.append(d, el("div", "pname-s", esc(i === 0 && cards.length > 1 ? "newest · " : "") + esc(isBack(c) ? "face down" : c.name || "")));
+    grid.append(cell);
+  });
+  const cols = Math.max(2, Math.min(5, cards.length, Math.floor((innerWidth * 0.92 - 40) / 100)));
+  grid.style.gridTemplateColumns = `repeat(${cols}, 92px)`;
+  pop.replaceChildren(head, grid);
+  // beside the pile: on whichever side has more room, level with it, kept inside the window
   const r = anchor.getBoundingClientRect();
-  pop.style.left = Math.max(8, Math.min(r.left - 200, innerWidth - 660)) + "px";
-  pop.style.top = Math.max(8, Math.min(r.top - 120, innerHeight - 420)) + "px";
+  const w = pop.offsetWidth, h = pop.offsetHeight, m = 8;
+  let left = r.left + r.width / 2 > innerWidth / 2 ? r.left - w - 10 : r.right + 10;
+  left = Math.max(m, Math.min(left, innerWidth - w - m));
+  const top = Math.max(m + 48, Math.min(r.top + r.height / 2 - h / 2, innerHeight - h - m));
+  pop.style.left = left + "px"; pop.style.top = top + "px";
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#popover").classList.add("hidden"); });
 document.addEventListener("mousedown", (e) => { const pop = $("#popover"); if (!pop.classList.contains("hidden") && !pop.contains(e.target) && !e.target.closest(".pile")) pop.classList.add("hidden"); });
@@ -861,7 +874,7 @@ function buildSeat(pid) {
     <div class="a-back rowc"><div class="lands"></div><div class="others"></div><span class="zonetag">Lands &amp; permanents</span></div>
     <div class="a-hand"><div class="hand-cards"></div><span class="handcount"></span></div>
     <div class="a-cmd"><div class="cmd-cards"></div><div class="cmdinfo"></div></div>
-    <div class="a-plate"><div class="plate"><div class="life">–</div><div class="pinfo"><div class="pname"></div><div class="pmeta"></div><div class="pstats"></div></div><div class="status hidden"></div><div class="speech"></div></div></div>
+    <div class="a-plate"><div class="plate"><div class="life">–</div><div class="pinfo"><div class="pname"></div><div class="pmeta"></div><div class="pstats"></div><div class="effects peffects"></div></div><div class="status hidden"></div><div class="speech"></div></div></div>
     <div class="a-piles"><div class="pile gy emptyp" title="Graveyard (click to look through it)"><span class="plabel"><small>Graveyard</small><b>0</b></span></div><div class="pile lib" title="Library"><div class="cardback stackfx"></div><span class="plabel"><small>Library</small><b>0</b></span></div></div>
     <div class="a-exile"><div class="pile ex emptyp" title="Exile (click to look through it)"><span class="plabel"><small>Exile</small><b>0</b></span></div></div>`;
   const rec = {
@@ -902,11 +915,13 @@ function fitSizes(layout) {
   table.style.setProperty("--ch0", ch + "px");
   table.style.setProperty("--lcol", Math.round(Math.max(180, Math.min(250, cw * 2.6))) + "px");
   table.style.setProperty("--rcol", Math.round(cw * 2 + 14) + "px");
+  table.style.setProperty("--pcw", Math.round(cw * 0.6) + "px");
+  table.style.setProperty("--pch", Math.round(cw * 0.6 * 1.396) + "px");
   return { cw, ch };
 }
 
 /** Overlaps a row's cards when they don't fit side by side, like a crowded real table. */
-function squeeze(container, cards, avail, sz) {
+function squeeze(container, cards, avail, sz, maxOverlap = 0.62) {
   const gap = 6;
   const widths = cards.map((c) => (c._card?.tapped ? sz.ch : sz.cw));
   const base = cards.map((c, i) => {
@@ -918,12 +933,19 @@ function squeeze(container, cards, avail, sz) {
   const total = widths.reduce((a, b) => a + b, 0) + base.reduce((a, b) => a + b, 0);
   const free = cards.filter((c, i) => i > 0 && base[i] === gap).length;
   let extra = 0;
-  if (total > avail && free > 0) extra = Math.max(-(sz.cw * 0.8), (avail - total) / free);
+  if (total > avail && free > 0) extra = Math.max(-(sz.cw * maxOverlap), (avail - total) / free);
   cards.forEach((c, i) => { c.style.marginLeft = i === 0 ? "0px" : (base[i] === gap ? gap + extra : base[i]) + "px"; });
   // a still-too-long row of groups/attachments gets shrunk as a whole
   const after = total + extra * free;
-  container.style.transform = after > avail + 2 && avail > 0 ? `scale(${Math.max(0.55, avail / after)})` : "";
+  container.style.transform = after > avail + 2 && avail > 0 ? `scale(${Math.max(0.42, avail / after)})` : "";
   container.style.transformOrigin = container.closest(".seat.top") ? "right center" : "left center";
+}
+
+/** Card backs of a hidden hand, each peeking out a little from under the one before. */
+function fan(container, cards, sz) {
+  const step = Math.max(3, Math.min(9, Math.round(70 / Math.max(1, cards.length))));
+  cards.forEach((c, i) => { c.style.marginLeft = i === 0 ? "0px" : -(sz.cw - step) + "px"; });
+  container.style.transform = "";
 }
 
 function placeRow(container, cards, ordered) {
@@ -962,7 +984,8 @@ function renderBoard(s, opts = {}) {
     list.forEach((p, i) => {
       const rec = seatEls.get(p.id) || buildSeat(p.id);
       rec.pos = pos;
-      rec.root.className = "seat " + pos;
+      // several players sharing a side of the table get a compact seat: small piles, commander card only
+      rec.root.className = "seat " + pos + (list.length > 1 ? " compact" : "");
       if (row.children[i] !== rec.root) row.insertBefore(rec.root, row.children[i] || null);
     });
   }
@@ -1023,7 +1046,9 @@ function renderBoard(s, opts = {}) {
     handCards.forEach((e) => e.classList.remove("grouped", "attached", "hostc"));
     placeRow(rec.hand, null, handCards);
     const hidden = !p.hand;
-    const hs = hidden ? 0.5 : (rec.pos === "bottom" ? 0.8 : 0.62);
+    // a hand we can't see is just a fanned stack of card backs: it needs no more room than its count
+    rec.hand.classList.toggle("fanned", hidden && !(p.known_hand_cards || []).length);
+    const hs = hidden ? (rec.root.classList.contains("compact") ? 0.42 : 0.5) : (rec.pos === "bottom" ? 0.8 : 0.62);
     rec.root.style.setProperty("--hcw", Math.round(sz.cw * hs) + "px");
     rec.root.style.setProperty("--hch", Math.round(sz.ch * hs) + "px");
     setText(rec.handcount, p.hand_count ? `${p.hand_count} in hand` : "no cards in hand");
@@ -1033,9 +1058,16 @@ function renderBoard(s, opts = {}) {
     const cmdCards = cz.filter((c) => !isEffect(c)).map((c) => { const e = cardEl(c.id, c); used.add(c.id); e.classList.remove("grouped", "attached", "hostc", "tapped"); return e; });
     placeRow(rec.cmd, null, cmdCards);
     const effects = cz.filter(isEffect);
+    // a compact seat whose command zone is empty gives that column to the battlefield
+    // compact seats show effects and emblems on the nameplate, and an empty command zone gives its column away
+    const compact = rec.root.classList.contains("compact");
+    if (compact && !cmdCards.length) rec.root.style.setProperty("--lcol", "0px");
+    else rec.root.style.removeProperty("--lcol");
     const cmdrs = (p.commanders || []).map((c) => `${esc(c.name)} <span class="dim">· ${whereIs(c.id, s, c.zone)}</span>`);
+    const effHTML = effects.map((c) => `<span class="effect" title="${esc(plain(c.name) + ": " + (c.text || ""))}">${esc(plain(c.name).replace(/'s Effect$/, ""))}</span>`).join("");
     setHTML(rec.cmdinfo, (cmdrs.length ? `<b>COMMANDER</b>${cmdrs.join("<br>")}` : "") +
-      (effects.length ? `<div class="effects">${effects.map((c) => `<span class="effect" title="${esc(plain(c.name) + ": " + (c.text || ""))}">${esc(plain(c.name).replace(/'s Effect$/, ""))}</span>`).join("")}</div>` : ""));
+      (effects.length && !compact ? `<div class="effects">${effHTML}</div>` : ""));
+    setHTML($(".peffects", rec.plate), compact ? effHTML : "");
 
     // graveyard & exile: the top two cards are shown on the pile
     const gyTop = (p.graveyard || []).slice(-2);
@@ -1061,17 +1093,29 @@ function renderBoard(s, opts = {}) {
   // 5. squeeze crowded rows
   for (const rec of seatEls.values()) {
     const fr = [...rec.front.children].filter((x) => x.classList.contains("card"));
-    squeeze(rec.front, fr, rec.front.clientWidth - 8, sz);
-    const backW = rec.lands.parentElement.clientWidth - 18;
+    const backEl = rec.lands.parentElement;
+    const backW = backEl.clientWidth - 18, frontAvail = rec.front.clientWidth - 8;
     const lc = [...rec.lands.children], oc = [...rec.others.children];
-    const lw = lc.reduce((a, c) => a + (c._card?.tapped ? sz.ch : sz.cw) * (c.classList.contains("grouped") ? 0.3 : 1), 0);
-    const ow = oc.reduce((a, c) => a + (c._card?.tapped ? sz.ch : sz.cw) * (c.classList.contains("grouped") ? 0.3 : 1), 0);
+    const widthOf = (list) => list.reduce((a, c) => a + (c._card?.tapped ? sz.ch : sz.cw) * (c.classList.contains("grouped") ? 0.3 : 1) + 6, 0);
+    const lw = widthOf(lc), fw = widthOf(fr);
+    let ow = widthOf(oc);
+    // a crowded back row moves its non-land permanents up beside the creatures when that row has room
+    const up = oc.length > 0 && lw + ow > backW && fw + ow + 18 <= frontAvail;
+    if (up && rec.others.parentElement !== rec.front) rec.front.append(rec.others);
+    else if (!up && rec.others.parentElement !== backEl) backEl.insertBefore(rec.others, rec.lands.nextSibling);
+    squeeze(rec.front, fr, frontAvail - (up ? ow + 18 : 0), sz);
+    if (up) { squeeze(rec.others, oc, ow + 6, sz); squeeze(rec.lands, lc, backW, sz, 0.76); }
+    if (up) ow = 0;
     const share = lw + ow > 0 ? lw / (lw + ow) : 0.5;
-    squeeze(rec.lands, lc, Math.max(sz.cw, backW * (lw + ow > backW ? share : 1)), sz);
-    squeeze(rec.others, oc, Math.max(sz.cw, backW * (lw + ow > backW ? 1 - share : 1)), sz);
+    // lands are read less closely than other permanents, so they may overlap further before the row shrinks
+    if (!up) {
+      squeeze(rec.lands, lc, Math.max(sz.cw, backW * (lw + ow > backW ? share : 1)), sz, 0.76);
+      squeeze(rec.others, oc, Math.max(sz.cw, backW * (lw + ow > backW ? 1 - share : 1)), sz);
+    }
     const hc = [...rec.hand.children];
     const hsz = { cw: parseFloat(rec.root.style.getPropertyValue("--hcw")), ch: parseFloat(rec.root.style.getPropertyValue("--hch")) };
-    squeeze(rec.hand, hc, rec.handArea.clientWidth - 100, hsz);
+    if (rec.hand.classList.contains("fanned")) fan(rec.hand, hc, hsz);
+    else { const cs = getComputedStyle(rec.handArea); squeeze(rec.hand, hc, rec.handArea.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 90, hsz); }
   }
 
   // 6. cards that left every visible zone drift away; the rest travel from where they were

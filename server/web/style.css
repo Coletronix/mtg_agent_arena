@@ -207,6 +207,8 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .a-back .others { justify-content: flex-end; }
 .seat.top .a-back .others { justify-content: flex-end; }
 .a-front { justify-content: center; }
+.a-front .others { display: flex; align-items: center; margin-left: 18px; }
+.seat.top .a-front .others { margin-left: 0; margin-right: 18px; flex-direction: row-reverse; }
 .zonetag { position: absolute; font-family: var(--title); font-size: 9.5px; letter-spacing: 1.2px; color: rgba(243,220,143,.28); text-transform: uppercase; pointer-events: none; }
 .seat.bottom .zonetag { left: 4px; top: 0; } .seat.top .zonetag { right: 4px; bottom: 0; }
 
@@ -217,6 +219,8 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .cmdinfo .dim { color: #bfae84; font-size: 12px; }
 .cmdinfo b { font-family: var(--title); font-size: 10.5px; letter-spacing: .8px; color: var(--gilt-hi); display: block; }
 .effects { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.peffects:empty { display: none; }
+.plate .effect { background: rgba(110,80,24,.14); border-color: rgba(110,80,24,.45); color: var(--ink); font-size: 11px; }
 .effect { font-size: 11.5px; padding: 0 6px; border-radius: 9px; background: rgba(243,220,143,.14); border: 1px solid rgba(243,220,143,.45); color: #f2e2b0; cursor: help; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 
 .a-piles { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
@@ -233,6 +237,34 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .pile .badges { display: none; }
 .pile .card { position: absolute !important; left: 0; top: 0; }
 .pile:hover .plabel { filter: brightness(1.15); }
+
+/* compact seats (several players on one side): the battlefield gets the room */
+.seat.compact { --lcol: calc(var(--cw) + 10px); --rcol: calc(var(--pcw) * 2 + 16px); gap: 3px 6px; padding: 5px 6px; }
+.seat.compact .a-piles, .seat.compact .a-exile { --cw: var(--pcw); --ch: var(--pch); gap: 6px; }
+.seat.compact .a-exile { justify-content: center; }
+.seat.compact .pile .plabel small { font-size: 7px; }
+.seat.compact .a-cmd { flex-direction: column; justify-content: center; align-items: center; }
+.seat.compact .cmdinfo b, .seat.compact .cmdinfo > :not(.effects) { display: none; }
+.seat.compact .cmdinfo { font-size: 0; }
+.seat.compact .cmdinfo .effects { font-size: 11px; justify-content: center; }
+.seat.compact .effect { max-width: calc(var(--cw) + 6px); }
+.seat.compact .zonetag { display: none; }
+.seat.compact .plate { padding: 4px 6px 4px 4px; gap: 6px; }
+.seat.compact .life { width: 46px; height: 50px; font-size: 21px; }
+.seat.compact .pmeta { display: none; }
+/* a hidden hand is a fanned stack of card backs */
+.seat .a-hand .hand-cards.fanned .card:hover { z-index: auto; --lift: 0px; }
+/* compact: nameplate and hand share the full-width hand row (the commander column is too narrow for the plate) */
+.seat.compact .a-plate { grid-column: 1 / -1; width: min(210px, 46%); z-index: 3; }
+.seat.compact .a-hand { grid-column: 1 / -1; }
+.seat.compact.bottom .a-plate, .seat.compact.bottom .a-hand { grid-row: 3; }
+.seat.compact.bottom .a-plate { justify-self: start; }
+.seat.compact.bottom .a-hand { padding-left: calc(min(210px, 46%) + 10px); }
+.seat.compact.top .a-plate, .seat.compact.top .a-hand { grid-row: 1; }
+.seat.compact.top .a-plate { justify-self: end; }
+.seat.compact.top .a-hand { padding-right: calc(min(210px, 46%) + 10px); }
+/* overlapped cards come to the front while hovered, so the ones underneath can still be read */
+.rowc .card:hover, .lands .card:hover, .others .card:hover { z-index: 25; }
 
 /* ------------------------------------------------------------------ nameplate */
 .plate {
@@ -382,9 +414,9 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 28; overflow: visible; }
 .arrows > path { fill: none; stroke-linecap: round; }
 .arrows marker path { stroke: none; }
-.arrows .atk { stroke: var(--atk); stroke-width: 5; filter: drop-shadow(0 0 4px rgba(224,64,47,.9)); }
-.arrows .blk { stroke: var(--blk); stroke-width: 5; filter: drop-shadow(0 0 4px rgba(91,155,224,.9)); }
-.arrows .tgt { stroke: var(--tgt); stroke-width: 3.5; stroke-dasharray: 10 7; animation: march 0.9s linear infinite; filter: drop-shadow(0 0 3px rgba(240,199,90,.9)); }
+.arrows .atk { stroke: var(--atk); stroke-width: 5; }
+.arrows .blk { stroke: var(--blk); stroke-width: 5; }
+.arrows .tgt { stroke: var(--tgt); stroke-width: 3.5; stroke-dasharray: 10 7; animation: march 0.9s linear infinite; }
 .arrows .drawing { animation: none; }
 @keyframes march { to { stroke-dashoffset: -34; } }
 @keyframes drawline { to { stroke-dashoffset: 0; } }
@@ -513,10 +545,15 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .preview .pnote { font-size: 12.5px; color: var(--ink-soft); margin-top: 4px; }
 .preview .paction { margin-top: 6px; padding: 4px 8px; font-family: var(--title); font-size: 12.5px; font-weight: 700; color: var(--ink); background: linear-gradient(180deg, #fff2bd, var(--gilt)); border: 1px solid #6b4c14; border-radius: 2px; }
 .help-sub { margin-top: 16px !important; }
-.popover { position: fixed; z-index: 80; max-width: min(640px, 92vw); max-height: 70vh; overflow: auto; }
-.popover .pgrid { display: flex; flex-wrap: wrap; gap: 6px; --cw: 76px; --ch: 106px; }
+.popover { position: fixed; z-index: 80; width: max-content; max-width: min(560px, 92vw); max-height: min(70vh, 620px); display: flex; flex-direction: column; padding: 10px 12px 12px; }
+.popover .phead { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; border-bottom: 1px solid rgba(110,80,24,.4); padding-bottom: 6px; }
+.popover .phead h3 { margin: 0; flex: 1; white-space: nowrap; }
+.popover .pcount { font-family: var(--body); font-weight: 400; font-size: 12.5px; color: var(--ink-soft); letter-spacing: 0; margin-left: 6px; }
+.popover .pgrid { display: grid; gap: 10px 8px; --cw: 92px; --ch: 128px; overflow-y: auto; min-height: 0; padding: 2px 4px 2px 2px; min-width: 200px; }
+.popover .pcell { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .popover .pgrid .card { cursor: help; }
-.popover .pclose { position: absolute; right: 10px; top: 8px; }
+.popover .pgrid .card:hover .face { box-shadow: 0 0 0 2px var(--gilt-hi), 0 4px 10px rgba(0,0,0,.6); }
+.popover .pname-s { font-size: 11.5px; line-height: 1.15; text-align: center; color: var(--ink-soft); width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modal { position: fixed; inset: 0; z-index: 100; background: rgba(10,6,2,.7); display: grid; place-items: center; padding: 16px; }
 .modal-body { max-width: 860px; max-height: 90vh; overflow: auto; }
 .helpgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; font-size: 15.5px; }

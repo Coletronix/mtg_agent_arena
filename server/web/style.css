@@ -123,7 +123,7 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .gamelist { width: 100%; border-collapse: collapse; }
 .gamelist td, .gamelist th { padding: 7px 8px; border-bottom: 1px solid rgba(110,80,24,.3); text-align: left; vertical-align: top; }
 .gamelist th { font-family: var(--title); font-size: 12px; color: var(--ink-soft); letter-spacing: .6px; }
-.gamelist td:last-child { display: flex; gap: 6px; flex-wrap: wrap; }
+.gamelist .gacts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
 /* ------------------------------------------------------------------ game layout */
 .game { display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); height: calc(100vh - var(--topbar-h)); }

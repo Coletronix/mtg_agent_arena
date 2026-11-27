@@ -93,7 +93,8 @@ async function refreshGames() {
         const tr = el("tr");
         const seats = g.seats.map((s) => `${esc(s.name)} <span class="pseat">(${esc(s.deck)}${s.controller === "forge_ai" ? ", Forge AI" : s.joined ? "" : ", seat open"})</span>`).join("<br>");
         const st = g.status + (g.winner ? ` — ${esc(g.winner)} won` : "");
-        tr.innerHTML = `<td>${g.game_id}<div class="pseat">${g.format}</div></td><td>${st}</td><td>${seats}</td><td></td>`;
+        tr.innerHTML = `<td>${g.game_id}<div class="pseat">${g.format}</div></td><td>${st}</td><td>${seats}</td><td><div class="gacts"></div></td>`;
+        const acts = tr.querySelector(".gacts");
         const seat = playingSeat(g.game_id);
         const open = (replay) => {
           let key = k[g.game_id];
@@ -103,11 +104,11 @@ async function refreshGames() {
         };
         const b = el("button", "btn small", seat != null ? "Play" : k[g.game_id] ? "Watch" : "Watch (needs key)");
         b.onclick = () => open(false);
-        tr.lastElementChild.append(b);
+        acts.append(b);
         if (g.status !== "lobby") {
           const r = el("button", "btn small", "Replay from the start");
           r.onclick = () => open(true);
-          tr.lastElementChild.append(r);
+          acts.append(r);
         }
         t.append(tr);
       }
@@ -282,6 +283,7 @@ function onLive(j) {
       if (prev) diffEffects(prev, j.state, true);
     }
     if (!first) for (const ev of events) if (ev.banner) announcer.push(ev);
+    if (!first) for (const ev of events) for (const id of ev.flash || []) { const e = els.get(id); if (e) { e.classList.remove("flash"); void e.offsetWidth; e.classList.add("flash"); setTimeout(() => e.classList.remove("flash"), 1300); } }
   }
   renderWaiting(S.pending);
   renderMine(j);
@@ -461,7 +463,13 @@ function narrate(acts, logs) {
   for (const a of acts) {
     if (a.kind === "decision") continue;
     if (a.kind === "answer") { const ev = narrateAnswer(a); if (ev) out.push(ev); continue; }
-    if (a.kind === "auto") { if (!/^Passed priority/.test(a.text)) out.push({ seat: a.seat, html: rich(a.text), minor: true, time: a.time }); continue; }
+    if (a.kind === "auto") {
+      if (/^Passed priority/.test(a.text)) continue;
+      // "auto-tapped X, Y to pay mana": the tapped cards light up briefly on the table
+      const tapped = /^auto-tapped/.test(a.text) ? [...a.text.matchAll(/\((c\d+)\)/g)].map((m) => m[1]) : [];
+      out.push({ seat: a.seat, html: rich(a.text), minor: true, time: a.time, flash: tapped });
+      continue;
+    }
     out.push({ seat: a.seat, info: true, html: rich(a.text), time: a.time });
   }
   for (const e of logs) {
@@ -1647,7 +1655,7 @@ function renderMine(j) {
     setText($("#mine-title"), "Waiting");
     const over = j.lobby.status === "finished";
     const msg = j.lobby.status === "lobby" ? "Waiting for the other players to join…"
-      : over ? "The game is over." : "Nothing for you to decide right now. The other players or the rules engine are acting; your options appear here as soon as you can act.";
+      : over ? "The game is over." : "Nothing for you to decide right now. The other players or the rules engine are acting; your options appear here as soon as you can act. When you have nothing you could play, the game passes for you.";
     const sig = "none:" + msg + ":" + (mine.last || "");
     if (body.dataset.sig !== sig) {
       body.dataset.sig = sig;

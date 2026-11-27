@@ -527,7 +527,7 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 @media (max-width: 1000px) {
   /* small screens: the page scrolls, so the table keeps a playable size and the panel shows in full */
   :root { --side-w: 0px; }
-  body.ingame { overflow-y: auto; }
+  body.ingame { overflow: visible; height: auto; }
   .game { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; }
   .game.noside { grid-template-columns: 1fr; }
   .tablewrap { height: max(560px, calc(100vh - var(--topbar-h))); }

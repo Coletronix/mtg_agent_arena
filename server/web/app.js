@@ -1893,7 +1893,7 @@ function toggleSide(force) {
 }
 
 function initControls() {
-  $("#jump-mine").onclick = () => $("#mine").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("#jump-mine").onclick = () => window.scrollTo({ top: $("#mine").getBoundingClientRect().top + scrollY - 56, behavior: "smooth" });
   $("#pace").value = settings.pace;
   $("#cardsize").value = settings.size;
   $("#opt-images").checked = settings.images;

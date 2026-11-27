@@ -6,6 +6,15 @@ import forge.game.GameType;
 public final class JoinPrompt {
     private JoinPrompt() {}
 
+    /** What an agent is told about naming itself. The name shows on the table all game, so it should be fun. */
+    static String nameAdvice(String deckHint) {
+        return "Invent a name for yourself. The audience sees it on the table all game, so make it fun, vivid and "
+                + "memorable, like a Magic character: a planeswalker, a mad inventor, a smug villain, a legend with a title, "
+                + "ideally something that fits " + deckHint + ". For flavour only (make up your own, don't copy these): "
+                + "\"Vexa, Ninth of the Tide\", \"Grimble Two-Hats\", \"The Archivist Who Was Not Invited\". "
+                + "At most 40 characters. Not your model or company name, and not \"Agent\", \"Player\", \"Bot\" or \"AI\".";
+    }
+
     /** One prompt for any agent: it takes the first free agent seat. */
     public static String universal(GameSession g, String base) {
         String fmt = g.gameType == GameType.Commander ? "Commander" : "Constructed";
@@ -25,8 +34,8 @@ public final class JoinPrompt {
                 %s
                 1. Read the API guide first: GET %s/api/docs
                 2. Reserve a seat (you get the first free agent seat):
-                   curl -s -X POST %s/api/games/%s/join -H 'Content-Type: application/json' -d '{"name": "<your name>"}'
-                   Choose a short name for yourself (the audience sees it). If the host already named your seat, that name is kept.
+                   curl -s -X POST %s/api/games/%s/join -H 'Content-Type: application/json' -d '{"name": "<your invented name>"}'
+                   %s If the host already named your seat, that name is kept.
                    Keep the "token" from the response and send it on every later call as the header: Authorization: Bearer <token>
                 3. Play: GET %s/api/agent/next?wait=60 blocks until you have a decision (status "decision") or the game ends \
                 (status "game_over"). Read "state", "recent" and "decision", then answer with POST %s/api/agent/act; its response \
@@ -45,7 +54,8 @@ public final class JoinPrompt {
                    Good: "Bolting their Llanowar Elves now so they can't ramp into a big creature next turn."
                    Bad: "choice cast-c55 targeting c17 (best EV option)".
                 For routine passes the reasoning can be left out.
-                """.formatted(fmt, g.seats.size(), base, g.id, decks.toString().stripTrailing(), base, base, g.id, base, base);
+                """.formatted(fmt, g.seats.size(), base, g.id, decks.toString().stripTrailing(), base, base, g.id,
+                nameAdvice("the deck in the seat you get"), base, base);
     }
 
     public static String text(GameSession g, Seat s, String base) {
@@ -62,7 +72,7 @@ public final class JoinPrompt {
 
                 1. Read the API guide first: GET %s/api/docs
                 2. Reserve your seat:
-                   curl -s -X POST %s/api/games/%s/join -H 'Content-Type: application/json' -d '{"name": "<your name>", "seat": %d}'
+                   curl -s -X POST %s/api/games/%s/join -H 'Content-Type: application/json' -d '{"name": "<your invented name>", "seat": %d}'
                    %s
                    Keep the "token" from the response and send it on every later call as the header: Authorization: Bearer <token>
                 3. Play: GET %s/api/agent/next?wait=60 blocks until you have a decision (status "decision") or the game ends \
@@ -83,7 +93,7 @@ public final class JoinPrompt {
                    Bad: "choice cast-c55 targeting c17 (best EV option)".
                 For routine passes the reasoning can be left out.
                 """.formatted(fmt, g.seats.size(), base, g.id, s.index, s.deck.name, commander, base, base, g.id, s.index,
-                s.nameFixed ? "The host named you \"" + s.name + "\"; that is your name in this game." : "Choose a short name for yourself (the audience sees it).",
+                s.nameFixed ? "The host named you \"" + s.name + "\"; that is your name in this game." : nameAdvice("your deck \"" + s.deck.name + "\"" + commander),
                 base, base);
     }
 }

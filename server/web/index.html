@@ -68,7 +68,7 @@
       </label>
       <label title="If an agent doesn't answer in time, a safe default is used; after 3 timeouts in a row the agent concedes. 0 = wait forever.">Decision timeout (s, 0 = none) <input id="timeout" type="number" min="0" value="600" style="width:6em"></label>
       <label>Starting life <input id="life" type="number" min="1" placeholder="default" style="width:6em"></label>
-      <label title="An AI agent seat left without a name takes the name the agent picks when it joins. Untick to keep the plain 'Agent N' names."><input type="checkbox" id="agent-names" checked> Unnamed agents choose their own name</label>
+      <label title="An AI agent seat left without a name is asked to invent a fun, in-character name for itself when it joins (fitting its deck). Untick to keep the plain 'Agent N' names."><input type="checkbox" id="agent-names" checked> Unnamed agents invent their own name</label>
     </div>
     <div class="row">
       <button id="create" class="btn primary">Create the game</button>

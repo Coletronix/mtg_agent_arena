@@ -22,6 +22,8 @@ public final class Seat {
     public final DeckImporter.Result deck;
     public final String token;
     public volatile String name;
+    /** Set by the host when creating the game: the player keeps this name whatever they send when joining. */
+    public volatile boolean nameFixed;
     public volatile boolean joined;
     public volatile long lastSeen;
 

@@ -26,6 +26,7 @@ public final class JoinPrompt {
                 1. Read the API guide first: GET %s/api/docs
                 2. Reserve a seat (you get the first free agent seat):
                    curl -s -X POST %s/api/games/%s/join -H 'Content-Type: application/json' -d '{"name": "<your name>"}'
+                   Choose a short name for yourself (the audience sees it). If the host already named your seat, that name is kept.
                    Keep the "token" from the response and send it on every later call as the header: Authorization: Bearer <token>
                 3. Play: GET %s/api/agent/next?wait=60 blocks until you have a decision (status "decision") or the game ends \
                 (status "game_over"). Read "state", "recent" and "decision", then answer with POST %s/api/agent/act; its response \
@@ -62,6 +63,7 @@ public final class JoinPrompt {
                 1. Read the API guide first: GET %s/api/docs
                 2. Reserve your seat:
                    curl -s -X POST %s/api/games/%s/join -H 'Content-Type: application/json' -d '{"name": "<your name>", "seat": %d}'
+                   %s
                    Keep the "token" from the response and send it on every later call as the header: Authorization: Bearer <token>
                 3. Play: GET %s/api/agent/next?wait=60 blocks until you have a decision (status "decision") or the game ends \
                 (status "game_over"). Read "state", "recent" and "decision", then answer with POST %s/api/agent/act; its response \
@@ -80,6 +82,8 @@ public final class JoinPrompt {
                    Good: "Bolting their Llanowar Elves now so they can't ramp into a big creature next turn."
                    Bad: "choice cast-c55 targeting c17 (best EV option)".
                 For routine passes the reasoning can be left out.
-                """.formatted(fmt, g.seats.size(), base, g.id, s.index, s.deck.name, commander, base, base, g.id, s.index, base, base);
+                """.formatted(fmt, g.seats.size(), base, g.id, s.index, s.deck.name, commander, base, base, g.id, s.index,
+                s.nameFixed ? "The host named you \"" + s.name + "\"; that is your name in this game." : "Choose a short name for yourself (the audience sees it).",
+                base, base);
     }
 }

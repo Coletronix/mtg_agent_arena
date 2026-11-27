@@ -103,7 +103,7 @@ public final class GameSession {
             if (chosen == null) throw new IllegalStateException("All agent seats are taken.");
         }
         chosen.joined = true;
-        if (name != null && !name.isBlank()) chosen.name = name.trim().length() > 40 ? name.trim().substring(0, 40) : name.trim();
+        if (!chosen.nameFixed && name != null && !name.isBlank()) chosen.name = name.trim().length() > 40 ? name.trim().substring(0, 40) : name.trim();
         chosen.lastSeen = System.currentTimeMillis();
         record(chosen.index, "join", chosen.name + " reserved seat " + chosen.index + " (" + chosen.deck.name + ")");
         boolean all = seats.stream().allMatch(s -> s.joined);
@@ -390,9 +390,12 @@ public final class GameSession {
             sm.put("controller", kindName(s.kind));
             sm.put("name", s.name);
             sm.put("joined", s.joined);
+            sm.put("name_fixed", s.nameFixed);
             sm.put("player_id", s.playerId());
             sm.put("deck", s.deck.summary());
             if (host && s.kind == Seat.Kind.AGENT) sm.put("join_prompt", JoinPrompt.text(this, s, baseUrl));
+            // a human on another computer has no host key: the host hands them this link, which carries only the seat's token
+            if (host && s.kind == Seat.Kind.HUMAN && !s.joined) sm.put("invite_url", baseUrl + "/#game=" + id + "&p=" + s.index + "&invite=" + s.token);
             Decision d = s.current();
             if (d != null) sm.put("waiting_on_decision", Json.obj("id", d.id, "type", d.type, "since_ms", System.currentTimeMillis() - d.createdAt));
             sm.put("decisions_asked", s.decisionCount());

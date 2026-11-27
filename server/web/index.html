@@ -21,8 +21,9 @@
     </label>
     <button id="btn-chronicle" class="btn small" title="Show or hide the side panel (your moves and the chronicle)">Chronicle</button>
     <div class="viewmenu">
-      <button id="btn-view" class="btn small" title="Display settings" aria-haspopup="true" aria-expanded="false">⚙ View</button>
+      <button id="btn-view" class="btn small" title="Display settings" aria-haspopup="true" aria-expanded="false">View ▾</button>
       <div id="viewpanel" class="viewpanel parchment hidden">
+        <h3>Display</h3>
         <label title="How long each move is announced in the middle of the table">Announcements
           <select id="pace">
             <option value="calm">Calm</option>
@@ -67,6 +68,7 @@
       </label>
       <label title="If an agent doesn't answer in time, a safe default is used; after 3 timeouts in a row the agent concedes. 0 = wait forever.">Decision timeout (s, 0 = none) <input id="timeout" type="number" min="0" value="600" style="width:6em"></label>
       <label>Starting life <input id="life" type="number" min="1" placeholder="default" style="width:6em"></label>
+      <label title="An AI agent seat left without a name takes the name the agent picks when it joins. Untick to keep the plain 'Agent N' names."><input type="checkbox" id="agent-names" checked> Unnamed agents choose their own name</label>
     </div>
     <div class="row">
       <button id="create" class="btn primary">Create the game</button>
@@ -141,7 +143,7 @@
       <div><span class="key atk"></span> <b>Red arrows</b> are attacks. <span class="key blk"></span> <b>Blue arrows</b> are blocks. <span class="key tgt"></span> <b>Gold arrows</b> show what a spell or ability is aimed at.</div>
       <div><b>The stack</b> (middle right) holds spells and abilities waiting to happen. The top one resolves first.</div>
       <div><b>The strip across the middle</b> shows the steps of the turn; the lit step is the current one. Hover over a step to learn what happens in it.</div>
-      <div><b>Announcements.</b> Each move is announced in the middle of the table with the player's own reasoning. Change their pace under <i>⚙ View</i> at the top if it is too fast or too slow.</div>
+      <div><b>Announcements.</b> Each move is announced in the middle of the table with the player's own reasoning. Change their pace under <i>View</i> at the top if it is too fast or too slow.</div>
       <div><b>Replay.</b> Use the bar under the table to scrub back through the game, or press ▶ to replay it with every move announced again.</div>
       <div><b>Hover any card</b> to read it in full. Card names in the chronicle light up the card on the table.</div>
     </div>

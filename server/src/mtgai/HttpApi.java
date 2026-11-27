@@ -273,13 +273,17 @@ public final class HttpApi {
         g.autoPassWhenNoActions = Json.bool(b, "auto_pass_when_no_actions", true);
         Integer cat = Json.integer(b, "concede_after_timeouts");
         if (cat != null) g.concedeAfterTimeouts = Math.max(0, cat);
+        boolean agentsChooseNames = Json.bool(b, "agents_choose_names", true);
         for (int i = 0; i < seatDefs.size(); i++) {
             JsonObject so = seatDefs.get(i);
             String ctl = Optional.ofNullable(Json.str(so, "controller")).orElse("agent").toLowerCase();
             Seat.Kind kind = ctl.startsWith("forge") || ctl.equals("ai") ? Seat.Kind.FORGE_AI : ctl.startsWith("human") ? Seat.Kind.HUMAN : Seat.Kind.AGENT;
             String name = Json.str(so, "name");
-            if (name == null || name.isBlank()) name = kind == Seat.Kind.FORGE_AI ? "Forge AI " + (i + 1) : kind == Seat.Kind.HUMAN ? "Human " + (i + 1) : "Agent " + (i + 1);
-            g.addSeat(kind, results.get(i), name);
+            boolean given = name != null && !name.isBlank();
+            if (!given) name = kind == Seat.Kind.FORGE_AI ? "Forge AI " + (i + 1) : kind == Seat.Kind.HUMAN ? "Human " + (i + 1) : "Agent " + (i + 1);
+            Seat seat = g.addSeat(kind, results.get(i), name.trim());
+            // a name the host typed always wins; an unnamed agent seat takes the name its agent joins with (if allowed)
+            seat.nameFixed = given || kind == Seat.Kind.FORGE_AI || (kind == Seat.Kind.AGENT && !agentsChooseNames);
         }
         games.put(id, g);
         Log.info("Created game " + id + " (" + type + ", " + g.seats.size() + " seats)");
@@ -295,7 +299,12 @@ public final class HttpApi {
         String tok = bearer(ex, Map.of());
         if (tok != null) {
             Seat s = g.seatByToken(tok);
-            if (s != null) return joinResponse(g, s, ex, true);
+            if (s != null && s.joined) return joinResponse(g, s, ex, true);
+            // an invite link: the seat's token (only the host could hand it out) claims that seat, human seats included
+            if (s != null) {
+                try { return joinResponse(g, g.join(Json.str(b, "name"), s.index, true), ex, false); }
+                catch (IllegalArgumentException | IllegalStateException e) { throw new ApiError(409, e.getMessage()); }
+            }
         }
         try {
             Seat s = g.join(Json.str(b, "name"), Json.integer(b, "seat"), isHost(ex, query(ex), g));

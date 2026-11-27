@@ -45,7 +45,7 @@ function seatRow(i, url, ctl, name) {
   r.innerHTML = `<span>Seat ${i}</span>
     <input type="text" class="s-url" placeholder="https://archidekt.com/decks/..." value="${esc(url)}">
     <select class="s-ctl"><option value="agent">AI agent</option><option value="human">Human (you, in the browser)</option><option value="forge_ai">Forge AI</option></select>
-    <input type="text" class="s-name" placeholder="name (optional)" value="${esc(name || "")}">
+    <input type="text" class="s-name" placeholder="name (optional)" title="Leave empty to let an agent (or the human taking the seat) choose" value="${esc(name || "")}">
     <button class="del" title="remove">×</button>`;
   r.querySelector(".s-ctl").value = ctl || "agent";
   r.querySelector(".del").onclick = () => { r.remove(); renumber(); };
@@ -64,6 +64,7 @@ function initLobby() {
       seats: rows.map((r) => ({ deck_url: r.querySelector(".s-url").value.trim(), controller: r.querySelector(".s-ctl").value, name: r.querySelector(".s-name").value.trim() || undefined })),
       format: $("#format").value,
       decision_timeout_s: parseInt($("#timeout").value || "0", 10),
+      agents_choose_names: $("#agent-names").checked,
     };
     const life = parseInt($("#life").value, 10);
     if (life > 0) body.starting_life = life;
@@ -127,12 +128,31 @@ function fallbackCopy(t, done) {
 }
 
 async function takeSeat(seat) {
-  const name = prompt("Your name:", "Human") || "Human";
+  // a name typed when the game was created is used as is; otherwise ask once
+  const s = S.seats[seat];
+  let name = s?.name;
+  if (!s?.name_fixed) {
+    name = prompt("Your name for this game:", "Human");
+    if (name == null) return;
+    name = name.trim() || "Human";
+  }
   try {
     const j = await api("POST", `/api/games/${S.game}/join`, { name, seat }, { "X-Host-Key": S.key });
     saveToken(S.game, seat, j.token);
     location.hash = `game=${S.game}${S.key ? "&key=" + S.key : ""}&p=${seat}`;
   } catch (e) { alert(e.message); }
+}
+
+/** Opening a host's invite link: claim the seat with its token, then watch as that player. */
+async function acceptInvite(game, seat, tok) {
+  if (myToken(game, seat) !== tok) {
+    const name = prompt("Your name:", "Human") || "Human";
+    try {
+      const j = await api("POST", `/api/games/${game}/join`, { name }, { Authorization: "Bearer " + tok });
+      saveToken(game, j.seat, j.token);
+    } catch (e) { alert("Could not join: " + e.message); }
+  }
+  location.replace(`#game=${game}&p=${seat}`);
 }
 
 // ================================================================ viewer state
@@ -159,6 +179,8 @@ function showRoute() {
     return;
   }
   if (r.key) saveKey(r.game, r.key);
+  const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+  if (invite && r.p !== "all") { acceptInvite(r.game, parseInt(r.p, 10), invite); return; }
   const t = new URLSearchParams(location.hash.slice(1)).get("t");
   if (t && r.p !== "all") saveToken(r.game, parseInt(r.p, 10), t);
   const key = r.key || keys()[r.game];
@@ -335,10 +357,15 @@ function renderJoin(lobby) {
         b.onclick = () => copyText(link, b);
         c.append(el("div"), b);
       }
-      if (!s.joined) {
+      if (!s.joined && S.key) {
         const b = el("button", "btn primary takeseat", "Play this seat here");
         b.onclick = () => takeSeat(s.seat);
         c.append(el("div", "", ""), b);
+      }
+      if (!s.joined && s.invite_url) {
+        const b = el("button", "btn small takeseat", "Copy invite link (to play this seat from another computer)");
+        b.onclick = () => copyText(s.invite_url, b);
+        c.append(el("div"), b);
       }
       return c;
     }
@@ -1278,7 +1305,22 @@ function drawArrows(s) {
     <marker id="h-atk" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e0402f"/></marker>
     <marker id="h-blk" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b9be0"/></marker>
     <marker id="h-tgt" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f0c75a"/></marker></defs>` +
-    paths.map((p) => `<path data-key="${esc(p.key)}" class="${p.cls}${old.has(p.key) ? "" : " draw"}" d="${p.d}" marker-end="url(#h-${p.cls})"/>`).join("");
+    paths.map((p) => `<path data-key="${esc(p.key)}" class="${p.cls}${old.has(p.key) ? "" : " drawing"}" d="${p.d}"${old.has(p.key) ? ` marker-end="url(#h-${p.cls})"` : ""}/>`).join("");
+  // new arrows are drawn from their origin to their target along their curve; the head appears when the line arrives
+  svg.querySelectorAll("path.drawing").forEach((path, i) => {
+    const len = path.getTotalLength();
+    const cls = path.classList.contains("atk") ? "atk" : path.classList.contains("blk") ? "blk" : "tgt";
+    const done = () => { path.classList.remove("drawing"); path.style.strokeDasharray = ""; path.style.strokeDashoffset = ""; path.setAttribute("marker-end", `url(#h-${cls})`); };
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || !len) { done(); return; }
+    path.style.strokeDasharray = `${len} ${len}`;
+    path.style.strokeDashoffset = String(len);
+    const dur = Math.min(650, 260 + len * 0.45), delay = i * 70;
+    const a = path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: dur, delay, easing: "cubic-bezier(.3,.6,.35,1)", fill: "forwards" });
+    let finished = false;
+    const finish = () => { if (finished) return; finished = true; a.cancel(); done(); };
+    a.onfinish = finish;
+    setTimeout(finish, dur + delay + 120); // a hidden tab may never fire onfinish
+  });
 }
 
 // ---------------------------------------------------------------- what changed: life, damage, turns
@@ -1323,9 +1365,11 @@ const announcer = {
   clear() { this.q = []; this.busy = false; $("#banner").classList.add("hidden"); clearTimeout(this.t); updateGameOver(); },
   push(ev) {
     if (settings.pace === "off") { if (ev.reasoning && ev.seat >= 0) say(S.seats[ev.seat]?.player_id, ev.reasoning, seatName(ev.seat)); return; }
-    // falling far behind: drop the least important waiting announcements
-    if (this.q.length > 6) this.q = this.q.filter((x) => !x.minor && (x.reasoning || x.turn));
-    if (this.q.length > 10) this.q.splice(0, this.q.length - 10);
+    // falling behind: first drop minor notes, then old turn banners; real moves (Forge AI's included, which carry no
+    // reasoning) are kept and simply shown faster
+    if (this.q.length > 6) this.q = this.q.filter((x) => !x.minor);
+    if (this.q.length > 8) { const lastTurn = this.q.map((x) => !!x.turn).lastIndexOf(true); this.q = this.q.filter((x, i) => !x.turn || i === lastTurn); }
+    if (this.q.length > 14) this.q.splice(0, this.q.length - 14);
     this.q.push(ev);
     if (!this.busy) this.next();
   },
@@ -1336,7 +1380,7 @@ const announcer = {
     if (!ev) { this.busy = false; b.classList.add("out"); this.t = setTimeout(() => { if (!this.busy) { b.classList.add("hidden"); updateGameOver(); } }, 340); return; }
     this.busy = true;
     const pace = PACE[settings.pace] || 1;
-    const hurry = this.q.length > 3 ? 0.55 : this.q.length > 1 ? 0.8 : 1;
+    const hurry = this.q.length > 8 ? 0.4 : this.q.length > 3 ? 0.55 : this.q.length > 1 ? 0.8 : 1;
     const seat = ev.seat >= 0 ? S.seats[ev.seat] : null;
     const pid = seat?.player_id;
     const pos = pid ? seatEls.get(pid)?.pos : null;

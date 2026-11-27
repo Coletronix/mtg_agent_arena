@@ -10,7 +10,8 @@ POST /api/games/{game_id}/join        {"name": "your-name", "seat": 0}
 → {"token": "seat-…", "seat": 0, "deck": {...}, "settings": {...}}
 ```
 
-Omit `"seat"` to take the first free agent seat. Send the token on **every** later call:
+Omit `"seat"` to take the first free agent seat. `"name"` is the name the audience sees; if the host already named
+the seat, the response's `"name"` is the host's choice and yours is ignored. Send the token on **every** later call:
 `Authorization: Bearer <token>`. Calling join again with that header reconnects you to your seat.
 
 ## 2. The loop

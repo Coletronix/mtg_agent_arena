@@ -1210,7 +1210,7 @@ function renderPlate(p, rec, s, waiting) {
   rec.root.classList.toggle("thinking", !!waiting && !replay.on);
   let st = null, cls = "";
   if (p.has_lost) { st = "Defeated"; cls = "lostb"; }
-  else if (waiting && !replay.on && p.is_you && myToken(S.game, seat?.seat)) { st = "Your decision · see the panel"; cls = "think"; }
+  else if (waiting && !replay.on && p.is_you && myToken(S.game, seat?.seat)) { st = settings.side ? "Your decision · see the panel" : "Your decision"; cls = "think"; }
   else if (waiting && !replay.on) { st = `<span class="hourglass">⧗</span>Deliberating: ${esc(DECISION_WORDS[waiting.type] || waiting.type)} · ${Math.round(waiting.since_ms / 1000)}s`; cls = "think"; }
   else if (p.id === s.active_player) { st = p.is_you ? "Your turn" : "Their turn"; cls = "turn"; }
   else if (p.id === s.priority_player && s.stack.length) { st = "May respond"; cls = "prio"; }
@@ -1675,17 +1675,22 @@ function renderMine(j) {
   body.replaceChildren(buildDecisionUI(d, token));
   body.scrollTop = 0;
   panel.classList.remove("urgent"); void panel.offsetWidth; panel.classList.add("urgent");
-  if (!settings.side) toggleSide(true);
   refreshSelectable();
   updateJump();
 }
 
-/** On small screens the panel can sit below the fold: offer a button that scrolls to it. */
+/**
+ * A "Your move" button when the decision panel can't be seen: the side panel is closed (it stays closed until the
+ * player opens it), or on small screens the panel sits below the fold.
+ */
 function updateJump() {
   const panel = $("#mine"), btn = $("#jump-mine");
   const open = !panel.classList.contains("hidden") && !panel.classList.contains("idle");
   const r = panel.getBoundingClientRect();
-  btn.classList.toggle("show", open && (r.top > innerHeight - 40 || r.bottom < 60));
+  const closed = !settings.side;
+  setText(btn, closed ? "Your move · show panel" : "Your move ↓");
+  btn.title = closed ? "Open the side panel to see your options (or click a glowing card)" : "Scroll down to your decision";
+  btn.classList.toggle("show", open && (closed || r.top > innerHeight - 40 || r.bottom < 60));
 }
 window.addEventListener("scroll", () => updateJump(), { passive: true });
 
@@ -1941,11 +1946,15 @@ function toggleSide(force) {
   saveSettings();
   $("#game").classList.toggle("noside", !settings.side);
   $("#btn-chronicle").classList.toggle("primary", settings.side);
-  requestAnimationFrame(() => { if (S.shown) renderBoard(S.shown, { animate: false }); });
+  updateJump();
+  requestAnimationFrame(() => { if (S.shown) renderBoard(S.shown, { animate: false }); updateJump(); });
 }
 
 function initControls() {
-  $("#jump-mine").onclick = () => window.scrollTo({ top: $("#mine").getBoundingClientRect().top + scrollY - 56, behavior: "smooth" });
+  $("#jump-mine").onclick = () => {
+    if (!settings.side) toggleSide(true);
+    requestAnimationFrame(() => window.scrollTo({ top: $("#mine").getBoundingClientRect().top + scrollY - 56, behavior: "smooth" }));
+  };
   $("#pace").value = settings.pace;
   $("#cardsize").value = settings.size;
   $("#opt-images").checked = settings.images;

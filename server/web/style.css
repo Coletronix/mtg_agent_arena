@@ -524,6 +524,7 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .key { display: inline-block; width: 22px; height: 5px; vertical-align: middle; border-radius: 3px; }
 .key.atk { background: var(--atk); } .key.blk { background: var(--blk); } .key.tgt { background: repeating-linear-gradient(90deg, var(--tgt) 0 6px, transparent 6px 9px); }
 
+.jump-mine.show { display: inline-block; }
 .jump-mine { position: fixed; left: 50%; top: calc(var(--topbar-h) + 10px); transform: translateX(-50%); z-index: 85; display: none; box-shadow: 0 4px 14px rgba(0,0,0,.6); }
 @media (max-width: 1000px) {
   /* small screens: the page scrolls, so the table keeps a playable size and the panel shows in full */
@@ -537,7 +538,6 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
   #mine-body { overflow: visible; }
   .waiting { max-height: none; }
   .chronicle { flex: none; height: 380px; }
-  .jump-mine.show { display: inline-block; }
 }
 @media (prefers-reduced-motion: reduce) {
   .card, .card .face, .banner, .speech { transition: none !important; animation: none !important; }

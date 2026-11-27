@@ -210,7 +210,7 @@ function showRoute() {
 
 function resetGameView() {
   S.since = 0; S.logSince = -1; S.liveState = null; S.shown = null; S.autoPay = null;
-  replay.metas = []; replay.metaAt = 0; $("#tl-ticks").replaceChildren();
+  replay.metas = []; replay.metaAt = 0; $("#tl-turns").replaceChildren(); $("#tl-turns").dataset.sig = ""; timelineUI.segs = [];
   stopReplay(true);
   announcer.clear();
   for (const e of els.values()) e.remove();
@@ -1701,9 +1701,25 @@ function renderWaiting(list) {
 
 const replay = { on: false, idx: 0, playing: false, metas: [], metaAt: 0, seq: 0 };
 
+/**
+ * The timeline bar: one block per turn, in the colour of the player whose turn it was. Every turn gets room on the
+ * bar however few moments it had, so each one can be seen and clicked; within a block, the position picks the moment.
+ */
 const timelineUI = {
+  segs: [],
   init() {
-    $("#tl-range").oninput = (e) => { const i = +e.target.value; clearTimeout(this.t); this.t = setTimeout(() => startReplay(i, false), 90); };
+    const track = $("#tl-track");
+    let dragging = false;
+    const go = (e) => {
+      const i = this.indexAt(e.clientX);
+      if (i == null) return;
+      this.place(i);
+      clearTimeout(this.t);
+      this.t = setTimeout(() => startReplay(i, false), dragging ? 90 : 0);
+    };
+    track.onpointerdown = (e) => { if (!this.segs.length) return; dragging = true; track.setPointerCapture(e.pointerId); go(e); };
+    track.onpointermove = (e) => { if (dragging) go(e); else this.hover(e); };
+    track.onpointerup = track.onpointercancel = () => { dragging = false; };
     $("#tl-start").onclick = () => startReplay(0, false);
     $("#tl-prev").onclick = () => stepReplay(-1);
     $("#tl-next").onclick = () => stepReplay(1);
@@ -1711,60 +1727,118 @@ const timelineUI = {
     $("#tl-live").onclick = () => stopReplay();
   },
   liveTick() {
-    const n = S.timelineSize;
-    const range = $("#tl-range");
-    if (!replay.on) { range.max = Math.max(0, n - 1); range.value = range.max; }
-    if (Date.now() - replay.metaAt > 8000 && n && n !== replay.metas.length) loadMetas();
+    // the bar always shows every recorded moment: fetch the list again as soon as the game has recorded more
+    if (S.timelineSize && S.timelineSize !== replay.metas.length && !replay.loading && Date.now() - replay.metaAt > 1500) loadMetas();
     this.label();
+    this.build(); // (cheap when nothing changed; re-measures the bar when its width did)
+    this.place();
+  },
+  /** Index (into replay.metas) of the moment shown now. */
+  current() {
+    const n = replay.metas.length;
+    if (!n) return -1;
+    if (!replay.on) return n - 1;
+    const p = replay.metas.findIndex((m) => m.i === replay.idx);
+    return p < 0 ? n - 1 : p;
   },
   label() {
     $("#tl-live").classList.toggle("on", !replay.on);
     // buttons that would do nothing right now are greyed
     const n = replay.metas.length || S.timelineSize;
-    const pos = replay.on ? replay.metas.findIndex((m) => m.i === replay.idx) : n - 1;
+    const pos = replay.on ? this.current() : n - 1;
     $("#tl-live").disabled = !replay.on;
     $("#tl-live").title = replay.on ? "Back to the live game (Esc)" : "You are watching the live game";
     $("#tl-start").disabled = $("#tl-prev").disabled = n < 2 || pos <= 0;
     $("#tl-next").disabled = !replay.on || pos >= n - 1;
     $("#tl-play").disabled = n < 2;
     $("#tl-play").textContent = replay.playing ? "❚❚" : "▶";
-    if (!replay.on) { setText($("#tl-label"), S.timelineSize ? `Live · ${S.timelineSize} moments recorded` : "Live"); return; }
-    const m = replay.metas.find((x) => x.i === replay.idx) || replay.metas[replay.idx];
-    setText($("#tl-label"), m ? `Turn ${m.turn} · ${PHASES.find((p) => p[0] === m.phase)?.[1] || m.phase} · ${new Date(m.time).toLocaleTimeString()}` : "");
+    if (!replay.on) { setText($("#tl-label"), S.timelineSize ? `Live · turn ${replay.metas[replay.metas.length - 1]?.turn ?? "–"} · ${S.timelineSize} moments` : "Live"); return; }
+    const m = replay.metas[this.current()];
+    setText($("#tl-label"), m ? `Turn ${m.turn}${m.active ? " (" + m.active + ")" : ""} · ${PHASES.find((p) => p[0] === m.phase)?.[1] || m.phase} · ${new Date(m.time).toLocaleTimeString()}` : "");
   },
-  ticks() {
-    const box = $("#tl-ticks");
-    const n = replay.metas.length;
-    if (n < 2) { box.replaceChildren(); return; }
-    const frag = document.createDocumentFragment();
-    const width = box.clientWidth || 600;
-    let lastTurn = null, lastLabelPx = -1e9;
-    replay.metas.forEach((m, i) => {
-      if (m.turn !== lastTurn) {
-        lastTurn = m.turn;
-        const left = (i / (n - 1)) * 100;
-        const t = el("span", "t"); t.style.left = left + "%"; frag.append(t);
-        // a turn number only where there is room for it, so the labels never run into each other
-        const px = (left / 100) * width;
-        const room = 10 + String(m.turn).length * 7;
-        if (m.turn > 0 && px - lastLabelPx >= room) { const b = el("b", "", String(m.turn)); b.style.left = left + "%"; b.title = "Turn " + m.turn; frag.append(b); lastLabelPx = px; }
-      }
+  /** Lays the turn blocks out across the bar. */
+  build() {
+    const box = $("#tl-turns");
+    const metas = replay.metas;
+    const W = box.clientWidth;
+    const sig = metas.length + ":" + W + ":" + (metas[metas.length - 1]?.turn ?? "");
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    // consecutive moments of the same turn form one block
+    const segs = [];
+    metas.forEach((m, i) => {
+      const last = segs[segs.length - 1];
+      if (last && last.turn === m.turn) last.count++;
+      else segs.push({ turn: m.turn, start: i, count: 1, active: m.active });
     });
-    box.replaceChildren(frag);
-    box.dataset.w = width;
+    const gap = segs.length > 60 ? 0 : segs.length > 24 ? 1 : 2;
+    const room = Math.max(0, W - gap * (segs.length - 1));
+    // every turn gets a minimum width (enough for its number when it fits); the rest is shared by moments
+    const minW = Math.min(24, room / Math.max(1, segs.length));
+    const spare = room - minW * segs.length;
+    let x = 0;
+    for (const sg of segs) { sg.left = x; sg.width = minW + (spare * sg.count) / metas.length; x += sg.width + gap; }
+    this.segs = segs;
+    // a crowded bar writes its turn numbers smaller, so they still fit
+    const tight = minW < 20;
+    box.classList.toggle("tight", tight);
+    box.replaceChildren(...segs.map((sg) => {
+      const seat = S.seats.find((st) => st.name === sg.active);
+      const d = el("div", "tl-turn");
+      d.style.left = sg.left + "px"; d.style.width = Math.max(1, sg.width) + "px";
+      d.style.setProperty("--sc", seat ? seatColor(seat.seat) : "var(--gilt-lo)");
+      if (sg.width >= (tight ? 3 + String(sg.turn).length * 5 : 6 + String(sg.turn).length * 6)) d.textContent = sg.turn > 0 ? sg.turn : "·";
+      sg.el = d;
+      return d;
+    }));
+    this.place();
+  },
+  /** The moment under a point of the bar. */
+  indexAt(clientX) {
+    if (!this.segs.length) return null;
+    const x = clientX - $("#tl-turns").getBoundingClientRect().left;
+    // (a point in the gap between two blocks belongs to the block on its right)
+    const sg = this.segs.find((g) => x < g.left + g.width + 1) || this.segs[this.segs.length - 1];
+    const f = Math.max(0, Math.min(0.9999, (x - sg.left) / Math.max(1, sg.width)));
+    return sg.start + Math.floor(f * sg.count);
+  },
+  /** Moves the playhead to a moment (default: the one shown) and lights its turn. */
+  place(i) {
+    const head = $("#tl-head");
+    if (i == null) i = this.current();
+    const sg = this.segs.find((g) => i >= g.start && i < g.start + g.count);
+    head.classList.toggle("hidden", !sg);
+    for (const g of this.segs) g.el?.classList.toggle("now", g === sg);
+    if (!sg) return;
+    head.style.left = sg.left + ((i - sg.start + 0.5) / sg.count) * sg.width + "px";
+    head.classList.toggle("live", !replay.on);
+  },
+  hover(e) {
+    const i = this.indexAt(e.clientX);
+    const m = i == null ? null : replay.metas[i];
+    $("#tl-track").title = m ? `Turn ${m.turn}${m.active ? " · " + m.active + "'s turn" : ""} · ${PHASES.find((p) => p[0] === m.phase)?.[1] || m.phase} — click to go there` : "";
+  },
+  /** Jumps to the start of the previous or next turn. */
+  jumpTurn(d) {
+    if (!this.segs.length) return;
+    const cur = this.current();
+    let k = this.segs.findIndex((g) => cur >= g.start && cur < g.start + g.count);
+    // going back from inside a turn first returns to that turn's start
+    if (d < 0 && replay.on && cur > this.segs[k].start) k += 1;
+    const t = this.segs[Math.max(0, Math.min(this.segs.length - 1, k + d))];
+    startReplay(t.start, false);
   },
 };
 
 async function loadMetas() {
   replay.metaAt = Date.now();
+  replay.loading = true;
   try {
     const j = await api("GET", `/api/games/${S.game}/timeline?${authQS()}`);
     replay.metas = j.snapshots || [];
-    const range = $("#tl-range");
-    range.max = Math.max(0, replay.metas.length - 1);
-    if (!replay.on) range.value = range.max;
-    timelineUI.ticks();
-  } catch {}
+    timelineUI.build();
+    timelineUI.label();
+  } catch {} finally { replay.loading = false; }
 }
 
 /** Hide what the watched player could not have seen, since snapshots record everything. */
@@ -1787,7 +1861,7 @@ async function showSnapshot(i, animate) {
   const snap = await api("GET", `/api/games/${S.game}/timeline/${i}?${authQS()}`);
   if (my !== replay.seq || !replay.on) return false;
   replay.idx = snap.i;
-  $("#tl-range").value = replay.metas.findIndex((m) => m.i === snap.i) >= 0 ? replay.metas.findIndex((m) => m.i === snap.i) : snap.i;
+  timelineUI.place();
   const st = maskFor(snap.state);
   learn(snap.state);
   const prev = S.shown;
@@ -1863,6 +1937,8 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowRight") { e.preventDefault(); if (replay.on) stepReplay(1); }
   else if (e.key === " ") { e.preventDefault(); togglePlay(); }
   else if (e.key === "Home") { e.preventDefault(); startReplay(0, false); }
+  else if (e.key === "PageUp") { e.preventDefault(); timelineUI.jumpTurn(-1); }
+  else if (e.key === "PageDown") { e.preventDefault(); timelineUI.jumpTurn(1); }
   else if (e.key === "Escape" && replay.on) stopReplay();
 });
 
@@ -2396,7 +2472,7 @@ function initControls() {
     const t = $("#table"), sz = t.clientWidth + "x" + t.clientHeight;
     if (sz === lastSize) return;
     lastSize = sz;
-    clearTimeout(rt); rt = setTimeout(() => { if (S.shown) renderBoard(S.shown, { animate: false }); timelineUI.ticks(); }, 80);
+    clearTimeout(rt); rt = setTimeout(() => { if (S.shown) renderBoard(S.shown, { animate: false }); timelineUI.build(); }, 80);
   }).observe($("#table"));
 }
 

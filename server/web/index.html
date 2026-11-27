@@ -117,7 +117,7 @@
       <button class="btn small" id="tl-prev" title="One moment back (←)">◀</button>
       <button class="btn small" id="tl-play" title="Replay from here (Space)">▶</button>
       <button class="btn small" id="tl-next" title="One moment forward (→)">▶▏</button>
-      <div class="tl-track"><input type="range" id="tl-range" min="0" max="0" value="0"><div id="tl-ticks" class="tl-ticks"></div></div>
+      <div class="tl-track" id="tl-track"><div id="tl-turns" class="tl-turns"></div><div id="tl-head" class="tl-head hidden"></div></div>
       <span id="tl-label" class="tl-label">Live</span>
       <button class="btn small live" id="tl-live" title="Back to the live game (Esc)">● Live</button>
     </div>
@@ -156,7 +156,7 @@
       <div><b>The strip across the middle</b> shows the steps of the turn; the lit step is the current one. Hover over a step to learn what happens in it.</div>
       <div><b>Announcements.</b> Each move is announced with the player's own reasoning: as a banner in the middle of the table, or (while you play a seat) as small notes at the side. Change their style and pace under <i>View</i>.</div>
       <div><b>Chains of effects.</b> In the chronicle, triggered abilities say what set them off (⚡ … because …) and what a resolving spell or ability did is indented under it (↳). Spells that leave the stack stay there a moment marked <i>✓ Done</i>; point at a stack entry to light up its source and targets.</div>
-      <div><b>Replay.</b> Use the bar under the table to scrub back through the game, or press ▶ to replay it with every move announced again.</div>
+      <div><b>Replay.</b> The bar under the table has one block per turn, in the colour of the player whose turn it was: click a turn (or drag along the bar) to go back to it, or press ▶ to replay with every move announced again. Page Up / Page Down jump a turn.</div>
       <div><b>Hover any card</b> to read it in full. Card names in the chronicle light up the card on the table.</div>
     </div>
     <h2 class="help-sub">Playing a seat yourself</h2>

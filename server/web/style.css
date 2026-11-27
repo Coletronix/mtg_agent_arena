@@ -477,12 +477,18 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 
 /* ------------------------------------------------------------------ timeline */
 .timeline { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 5px 10px; background: linear-gradient(180deg, #3b2413, #1f130a); border-top: 1px solid var(--gilt-lo); }
-.tl-track { flex: 1; position: relative; min-width: 80px; height: 30px; display: flex; align-items: center; }
-.tl-track input[type=range] { width: 100%; margin: 0; accent-color: var(--gilt); background: transparent; box-shadow: none; border: none; padding: 0; position: relative; z-index: 2; }
-.tl-ticks { position: absolute; left: 7px; right: 7px; top: 0; bottom: 0; pointer-events: none; }
-.tl-ticks span { position: absolute; top: 9px; bottom: 9px; width: 1px; background: rgba(243,220,143,.35); }
-.tl-ticks span.t { background: rgba(243,220,143,.7); }
-.tl-ticks b { position: absolute; top: -2px; font: 700 9px/1 var(--title); color: rgba(243,220,143,.75); transform: translateX(-50%); white-space: nowrap; }
+.tl-track { flex: 1; position: relative; min-width: 80px; height: 30px; cursor: pointer; touch-action: none; user-select: none; }
+/* one block per turn, in the colour of whose turn it was */
+.tl-turns { position: absolute; left: 0; right: 0; top: 5px; bottom: 5px; }
+.tl-turn { position: absolute; top: 0; bottom: 0; border-radius: 2px; overflow: hidden; display: grid; place-items: center;
+  font: 700 10px/1 var(--title); color: rgba(255,244,214,.85); text-shadow: 0 1px 0 #000; white-space: nowrap;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sc) 55%, #3a2512), color-mix(in srgb, var(--sc) 35%, #150c04));
+  border: 1px solid color-mix(in srgb, var(--sc) 60%, #000); opacity: .72; transition: opacity .2s; }
+.tl-track:hover .tl-turn { opacity: .85; }
+.tl-turn.now { opacity: 1; border-color: var(--gilt-hi); box-shadow: 0 0 6px rgba(243,220,143,.6); color: #fff; }
+.tl-head { position: absolute; top: 1px; bottom: 1px; width: 3px; margin-left: -1.5px; border-radius: 2px; pointer-events: none;
+  background: var(--gilt-hi); box-shadow: 0 0 6px rgba(243,220,143,.9), 0 0 0 1px #000; transition: left .15s; }
+.tl-head.live { background: #ff7a5c; box-shadow: 0 0 8px rgba(255,90,60,.9), 0 0 0 1px #000; }
 .tl-label { font-family: var(--title); font-size: 12px; color: var(--gilt-hi); white-space: nowrap; min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; text-align: right; flex: 0 1 auto; }
 @media (max-width: 760px) { .tl-label { display: none; } }
 .btn.live { background: linear-gradient(180deg, #7a1e14, #3e0d07); border-color: #e08a70; }
@@ -646,7 +652,6 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .pile .plabel small { overflow: hidden; text-overflow: clip; white-space: nowrap; }
 .pile .plabel { overflow: hidden; }
 .handcount, .pname, .pmeta { min-width: 0; }
-.tl-ticks b { max-width: 40px; overflow: hidden; }
 .timeline .btn:disabled { filter: grayscale(1) brightness(.6); }
 /* compact nameplates keep to a few short lines (the full stats are in the tooltip), so they don't eat the card rows */
 .seat.compact .pstats { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -686,3 +691,4 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .fnote .fwhy { font-size: 12.5px; font-style: italic; color: #3a250c; margin-top: 2px; border-left: 2px solid var(--sc, var(--gilt)); padding-left: 6px; }
 .fnote.fturn { justify-content: center; text-align: center; border-left-width: 1px; }
 .fnote.fturn .ftitle { font-size: 15px; }
+.tl-turns.tight .tl-turn { font-size: 8.5px; letter-spacing: -.3px; }

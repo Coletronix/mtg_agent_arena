@@ -905,6 +905,15 @@ function fitSizes(layout) {
   const seatH = avail / Math.max(1, rows) - 14;
   // front + back rows of full cards, plus the hand row (smaller cards) and the nameplate
   let ch = Math.min((seatH - 12) / 2.72, (seatH - 78) / 2);
+  // ...and narrow enough that a seat's battlefield holds about five cards side by side: several players sharing
+  // a side of the table get narrower seats (compact: commander card + small piles; otherwise a 180px+ column + piles)
+  const tableW = table.clientWidth - 20;
+  for (const list of [layout.top, layout.bottom]) {
+    if (!list.length) continue;
+    const seatW = tableW / list.length - (list.length - 1) * 10 - 16;
+    const maxCw = list.length > 1 ? (seatW - 50) / 7.4 : (seatW - 220) / 7.2;
+    ch = Math.min(ch, maxCw * 1.396);
+  }
   ch *= parseFloat(settings.size || "1");
   ch = Math.max(56, Math.min(ch, 190));
   const cw = Math.round(ch / 1.396);
@@ -924,19 +933,26 @@ function fitSizes(layout) {
 function squeeze(container, cards, avail, sz, maxOverlap = 0.62) {
   const gap = 6;
   const widths = cards.map((c) => (c._card?.tapped ? sz.ch : sz.cw));
+  // battlefield rows across the table hold their cards in reverse order: the overlap between two neighbours is set
+  // by whichever of them comes later in the row's own order (a grouped copy, or an attachment)
+  const flipped = !!container.closest(".seat.top") && /\b(rowc|lands|others)\b/.test(container.className);
   const base = cards.map((c, i) => {
     if (i === 0) return 0;
-    if (c.classList.contains("attached")) return -Math.round(sz.cw * 0.78);
-    if (c.classList.contains("grouped")) return -Math.round(widths[i] * (c._card?.tapped ? 0.8 : 0.74));
+    const j = flipped ? i - 1 : i, later = cards[j];
+    if (later.classList.contains("attached")) return -Math.round(sz.cw * 0.78);
+    if (later.classList.contains("grouped")) return -Math.round(widths[j] * (later._card?.tapped ? 0.8 : 0.74));
     return gap;
   });
   const total = widths.reduce((a, b) => a + b, 0) + base.reduce((a, b) => a + b, 0);
   const free = cards.filter((c, i) => i > 0 && base[i] === gap).length;
   let extra = 0;
   if (total > avail && free > 0) extra = Math.max(-(sz.cw * maxOverlap), (avail - total) / free);
-  cards.forEach((c, i) => { c.style.marginLeft = i === 0 ? "0px" : (base[i] === gap ? gap + extra : base[i]) + "px"; });
+  // rows of players across the table run right to left, so the spacing goes on the other side of each card
+  cards.forEach((c, i) => { c.style.marginLeft = i === 0 ? "0px" : (base[i] === gap ? gap + extra : base[i]) + "px"; c.style.marginRight = ""; });
   // a still-too-long row of groups/attachments gets shrunk as a whole
   const after = total + extra * free;
+  // inner rows get their width explicitly: browsers mis-measure right-to-left rows with overlapping (negative) margins
+  if (!container.classList.contains("rowc")) container.style.width = cards.length ? Math.max(0, Math.round(after)) + "px" : "";
   container.style.transform = after > avail + 2 && avail > 0 ? `scale(${Math.max(0.42, avail / after)})` : "";
   container.style.transformOrigin = container.closest(".seat.top") ? "right center" : "left center";
 }
@@ -944,7 +960,7 @@ function squeeze(container, cards, avail, sz, maxOverlap = 0.62) {
 /** Card backs of a hidden hand, each peeking out a little from under the one before. */
 function fan(container, cards, sz) {
   const step = Math.max(3, Math.min(9, Math.round(70 / Math.max(1, cards.length))));
-  cards.forEach((c, i) => { c.style.marginLeft = i === 0 ? "0px" : -(sz.cw - step) + "px"; });
+  cards.forEach((c, i) => { c.style.marginLeft = i === 0 ? "0px" : -(sz.cw - step) + "px"; c.style.marginRight = ""; });
   container.style.transform = "";
 }
 
@@ -1031,9 +1047,10 @@ function renderBoard(s, opts = {}) {
     const front = rowOf(bf.filter(isFront), (a, b) => (a.token - b.token) || byName(a, b));
     const lands = rowOf(bf.filter((c) => !isFront(c) && isLand(c)), byName);
     const others = rowOf(bf.filter((c) => !isFront(c) && !isLand(c)), byName);
-    placeRow(rec.front, null, front);
-    placeRow(rec.lands, null, lands);
-    placeRow(rec.others, null, others);
+    const flip = rec.pos === "top"; // rows across the table run right to left
+    placeRow(rec.front, null, flip ? [...front].reverse() : front);
+    placeRow(rec.lands, null, flip ? [...lands].reverse() : lands);
+    placeRow(rec.others, null, flip ? [...others].reverse() : others);
 
     // hand: real cards when we may see them, card backs otherwise
     let handCards;
@@ -1055,7 +1072,7 @@ function renderBoard(s, opts = {}) {
 
     // command zone: commanders as cards, effects and emblems as little tags
     const cz = p.command_zone || [];
-    const cmdCards = cz.filter((c) => !isEffect(c)).map((c) => { const e = cardEl(c.id, c); used.add(c.id); e.classList.remove("grouped", "attached", "hostc", "tapped"); return e; });
+    const cmdCards = cz.filter((c) => !isEffect(c)).map((c) => { const e = cardEl(c.id, c); used.add(c.id); e.classList.remove("grouped", "attached", "hostc", "tapped"); e.style.marginLeft = e.style.marginRight = ""; return e; });
     placeRow(rec.cmd, null, cmdCards);
     const effects = cz.filter(isEffect);
     // a compact seat whose command zone is empty gives that column to the battlefield
@@ -1090,7 +1107,17 @@ function renderBoard(s, opts = {}) {
   // 4. the stack
   renderStack(s, used, onBattlefield);
 
-  // 5. squeeze crowded rows
+  // 5. cards that left every visible zone drift away (and leave their rows before the rows are measured)
+  const gone = [];
+  for (const [k, e] of els) if (!used.has(k)) gone.push([k, e]);
+  for (const [k, e] of gone) {
+    const r = before.get(k);
+    if (opts.animate && r && !String(k).startsWith("back:")) ghostAway(e, r, k, prev, s, zoneRects);
+    if (previewOwner === e) hidePreview();
+    e.remove(); els.delete(k); faceSig.delete(k);
+  }
+
+  // squeeze crowded rows
   for (const rec of seatEls.values()) {
     const fr = [...rec.front.children].filter((x) => x.classList.contains("card"));
     const backEl = rec.lands.parentElement;
@@ -1101,7 +1128,7 @@ function renderBoard(s, opts = {}) {
     let ow = widthOf(oc);
     // a crowded back row moves its non-land permanents up beside the creatures when that row has room
     const up = oc.length > 0 && lw + ow > backW && fw + ow + 18 <= frontAvail;
-    if (up && rec.others.parentElement !== rec.front) rec.front.append(rec.others);
+    if (up && rec.others.parentElement !== rec.front) { if (rec.pos === "top") rec.front.insertBefore(rec.others, rec.front.firstChild); else rec.front.append(rec.others); }
     else if (!up && rec.others.parentElement !== backEl) backEl.insertBefore(rec.others, rec.lands.nextSibling);
     squeeze(rec.front, fr, frontAvail - (up ? ow + 18 : 0), sz);
     if (up) { squeeze(rec.others, oc, ow + 6, sz); squeeze(rec.lands, lc, backW, sz, 0.76); }
@@ -1118,15 +1145,7 @@ function renderBoard(s, opts = {}) {
     else { const cs = getComputedStyle(rec.handArea); squeeze(rec.hand, hc, rec.handArea.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 90, hsz); }
   }
 
-  // 6. cards that left every visible zone drift away; the rest travel from where they were
-  const gone = [];
-  for (const [k, e] of els) if (!used.has(k)) gone.push([k, e]);
-  for (const [k, e] of gone) {
-    const r = before.get(k);
-    if (opts.animate && r && !String(k).startsWith("back:")) ghostAway(e, r, k, prev, s, zoneRects);
-    if (previewOwner === e) hidePreview();
-    e.remove(); els.delete(k); faceSig.delete(k);
-  }
+  // 6. the rest travel from where they were
   if (opts.animate) flip(before, prev, s, zoneRects);
   renderMidline(s);
   updateGameOver();
@@ -1160,7 +1179,7 @@ function updateGameOver() {
 function pileCards(pile, cards) {
   const cur = [...pile.querySelectorAll(":scope > .card")];
   for (const c of cur) if (!cards.includes(c)) c.remove();
-  cards.forEach((c, i) => { if (pile.children[i] !== c) pile.insertBefore(c, pile.children[i] || null); c.style.marginLeft = "0px"; c.style.transform = i < cards.length - 1 ? "translate(-3px,-3px)" : ""; });
+  cards.forEach((c, i) => { if (pile.children[i] !== c) pile.insertBefore(c, pile.children[i] || null); c.style.marginLeft = "0px"; c.style.marginRight = ""; c.style.transform = i < cards.length - 1 ? "translate(-3px,-3px)" : ""; });
 }
 
 /** Where a card that just appeared came from. */
@@ -1286,7 +1305,7 @@ function renderStack(s, used, onBattlefield) {
   for (const p of s.players) for (const z of ["graveyard", "command_zone", "hand", "exile"]) for (const c of p[z] || []) inPlay.add(c.id);
   const items = s.stack.map((si, i) => {
     let wrap = stackWraps.get(si.id);
-    if (!wrap) { wrap = el("div", "sitem", `<span class="sorder"></span><div class="sslot"></div><div class="scap"></div>`); stackWraps.set(si.id, wrap); }
+    if (!wrap) { wrap = el("div", "sitem", `<div class="sslot"></div><div class="sinfo"><span class="sorder"></span><div class="scap"></div><div class="swho"></div></div>`); stackWraps.set(si.id, wrap); }
     wrap.style.setProperty("--sc", pidColor(si.controller));
     const src = si.source;
     let cardNode;
@@ -1301,11 +1320,15 @@ function renderStack(s, used, onBattlefield) {
       if (!$(".abil", cardNode)) cardNode.append(el("div", "abil", `<div class="abil-tag">ABILITY</div>`));
     }
     cardNode.classList.remove("grouped", "attached", "hostc", "tapped");
-    cardNode.style.marginLeft = "0px";
+    cardNode.style.marginLeft = "0px"; cardNode.style.marginRight = "";
     cardNode.dataset.stack = si.id;
-    setText(wrap.children[0], i === 0 ? "Resolves next" : `#${i + 1}`);
-    if (cardNode.parentElement !== wrap.children[1]) wrap.children[1].replaceChildren(cardNode);
-    setHTML(wrap.children[2], `${rich(si.text)}<br><span style="color:${pidColor(si.controller)}">— ${esc(playerName(si.controller))}</span>`);
+    const slot = $(".sslot", wrap);
+    setText($(".sorder", wrap), i === 0 ? "Resolves next" : `${i + 1}${i === 1 ? "nd" : i === 2 ? "rd" : "th"} to resolve`);
+    $(".sorder", wrap).classList.toggle("next", i === 0);
+    if (cardNode.parentElement !== slot) slot.replaceChildren(cardNode);
+    setHTML($(".scap", wrap), rich(si.text));
+    $(".scap", wrap).title = plain(si.text);
+    setHTML($(".swho", wrap), `<span style="color:${pidColor(si.controller)}">${esc(playerName(si.controller))}</span>`);
     return wrap;
   });
   const live = new Set(s.stack.map((si) => si.id));

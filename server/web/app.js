@@ -905,7 +905,7 @@ const idNum = (id) => parseInt(String(id).replace(/\D/g, ""), 10) || 0;
 const groupKey = (c) => (c.counters || c.damage || c.attacking || c.blocking || c.attached_to ? null : [c.name, c.tapped, c.power, c.toughness, c.summoning_sick, c.face_down].join("|"));
 
 /** Sizes the cards so both sides of the table fit the window. */
-function fitSizes(layout) {
+function fitSizes(layout, cap) {
   const table = $("#table");
   // defeated players only keep their nameplate, so they take no card room
   const top = layout.top.filter((p) => !p.has_lost), bottom = layout.bottom.filter((p) => !p.has_lost);
@@ -926,6 +926,8 @@ function fitSizes(layout) {
   }
   ch *= parseFloat(settings.size || "1");
   ch = Math.max(56, Math.min(ch, 190));
+  // measured: the rows really are only this tall (a tall nameplate, a short window), so the cards fit them
+  if (cap) ch = Math.max(34, Math.min(ch, cap));
   const cw = Math.round(ch / 1.396);
   ch = Math.round(cw * 1.396);
   table.style.setProperty("--cw", cw + "px");
@@ -1090,9 +1092,9 @@ function renderBoard(s, opts = {}) {
     const hidden = !p.hand;
     // a hand we can't see is just a fanned stack of card backs: it needs no more room than its count
     rec.hand.classList.toggle("fanned", hidden && !(p.known_hand_cards || []).length);
-    const hs = hidden ? (rec.root.classList.contains("compact") ? 0.42 : 0.5) : (rec.pos === "bottom" ? 0.8 : 0.62);
-    rec.root.style.setProperty("--hcw", Math.round(sz.cw * hs) + "px");
-    rec.root.style.setProperty("--hch", Math.round(sz.ch * hs) + "px");
+    rec.hs = hidden ? (rec.root.classList.contains("compact") ? 0.42 : 0.5) : (rec.pos === "bottom" ? 0.8 : 0.62);
+    rec.root.style.setProperty("--hcw", Math.round(sz.cw * rec.hs) + "px");
+    rec.root.style.setProperty("--hch", Math.round(sz.ch * rec.hs) + "px");
     setText(rec.handcount, p.hand_count ? `${p.hand_count} in hand` : "no cards in hand");
     // a hand we can see: its count is a button that lays the whole hand out to read
     const readable = !!(p.hand && p.hand.length);
@@ -1147,6 +1149,29 @@ function renderBoard(s, opts = {}) {
     e.remove(); els.delete(k); faceSig.delete(k);
   }
 
+  // the battlefield rows must hold a card's full height; when a seat's rows came out shorter (its nameplate row is
+  // taller than planned, the window is short), shrink the cards to the rows so nothing spills out of the seat
+  let rowMin = Infinity;
+  for (const rec of seatEls.values()) {
+    if (rec.root.classList.contains("lost")) continue;
+    rowMin = Math.min(rowMin, rec.front.clientHeight, rec.lands.parentElement.clientHeight);
+  }
+  if (rowMin < sz.ch - 1 && rowMin > 0) {
+    // the hand row shrinks with the cards, which gives the rows a little back
+    let cap = rowMin;
+    for (let k = 0; k < 2; k++) {
+      Object.assign(sz, fitSizes(layout, cap - 2));
+      for (const rec of seatEls.values()) {
+        rec.root.style.setProperty("--hcw", Math.round(sz.cw * (rec.hs || 0.6)) + "px");
+        rec.root.style.setProperty("--hch", Math.round(sz.ch * (rec.hs || 0.6)) + "px");
+      }
+      let m = Infinity;
+      for (const rec of seatEls.values()) if (!rec.root.classList.contains("lost")) m = Math.min(m, rec.front.clientHeight, rec.lands.parentElement.clientHeight);
+      if (m >= sz.ch) break;
+      cap = m;
+    }
+  }
+
   // squeeze crowded rows
   for (const rec of seatEls.values()) {
     const fr = [...rec.front.children].filter((x) => x.classList.contains("card"));
@@ -1173,6 +1198,12 @@ function renderBoard(s, opts = {}) {
       squeeze(rec.others, oc, crowded ? backW - lAvail : backW, sz);
     }
     squeezeHand(rec);
+    // attacking creatures and attachments step forward only as far as the seat has room: they never poke out of it
+    const slack = Math.max(0, (rec.front.clientHeight - sz.ch) / 2 + 4);
+    rec.root.style.setProperty("--atklift", Math.round(Math.min(sz.ch * 0.16, slack)) + "px");
+    rec.root.style.setProperty("--attlift", Math.round(Math.min(sz.ch * 0.13, slack)) + "px");
+    // piles too narrow for their word show just the count (the word is in their tooltip)
+    rec.root.classList.toggle("tinypiles", rec.lib.offsetWidth > 0 && rec.lib.offsetWidth < 50);
   }
 
   // 6. the rest travel from where they were
@@ -1300,6 +1331,7 @@ function renderPlate(p, rec, s, waiting) {
   if (p.commander_damage_taken) for (const [k, v] of Object.entries(p.commander_damage_taken)) stats.push(`<span class="${v >= 15 ? "warn" : ""}" title="Commander damage: 21 from one commander loses the game">${v} from ${esc(plain(k))}</span>`);
   if (p.mana_pool) stats.push(`<span class="pool">${Object.entries(p.mana_pool).map(([k, v]) => `<span class="mana ${k}" title="${v} ${k} mana floating">${v}</span>`).join("")}</span>`);
   setHTML(rec.pstats, stats.join(" "));
+  rec.pstats.title = rec.pstats.textContent.replace(/\s+/g, " ").trim();
   rec.root.classList.toggle("active", p.id === s.active_player);
   rec.root.classList.toggle("lost", !!p.has_lost);
   rec.root.classList.toggle("thinking", !!waiting && !replay.on);
@@ -1567,6 +1599,14 @@ const timelineUI = {
   },
   label() {
     $("#tl-live").classList.toggle("on", !replay.on);
+    // buttons that would do nothing right now are greyed
+    const n = replay.metas.length || S.timelineSize;
+    const pos = replay.on ? replay.metas.findIndex((m) => m.i === replay.idx) : n - 1;
+    $("#tl-live").disabled = !replay.on;
+    $("#tl-live").title = replay.on ? "Back to the live game (Esc)" : "You are watching the live game";
+    $("#tl-start").disabled = $("#tl-prev").disabled = n < 2 || pos <= 0;
+    $("#tl-next").disabled = !replay.on || pos >= n - 1;
+    $("#tl-play").disabled = n < 2;
     $("#tl-play").textContent = replay.playing ? "❚❚" : "▶";
     if (!replay.on) { setText($("#tl-label"), S.timelineSize ? `Live · ${S.timelineSize} moments recorded` : "Live"); return; }
     const m = replay.metas.find((x) => x.i === replay.idx) || replay.metas[replay.idx];

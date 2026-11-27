@@ -327,8 +327,8 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 }
 .card .face img, .face img.art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .card.tapped .face { --rot: 90deg; }
-.seat.bottom .card.attacking { --lift: calc(var(--ch) * -.16); }
-.seat.top .card.attacking { --lift: calc(var(--ch) * .16); }
+.seat.bottom .card.attacking { --lift: calc(var(--atklift, calc(var(--ch) * .16)) * -1); }
+.seat.top .card.attacking { --lift: var(--atklift, calc(var(--ch) * .16)); }
 .card.attacking .face { box-shadow: 0 0 0 2px var(--atk), 0 0 16px 3px rgba(224,64,47,.85); }
 .card.blocking .face { box-shadow: 0 0 0 2px var(--blk), 0 0 16px 3px rgba(91,155,224,.85); }
 .card.sick .face img, .card.sick .face .frame { filter: saturate(.6) brightness(.8); }
@@ -346,8 +346,8 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .card.grouped { margin-left: calc(var(--cw) * -.74); }
 .card.tapped.grouped { margin-left: calc(var(--ch) * -.80); }
 .card.attached { margin-left: calc(var(--cw) * -.78); z-index: 0; }
-.card.attached { --lift: calc(var(--ch) * -.13); }
-.seat.top .card.attached { --lift: calc(var(--ch) * .13); }
+.card.attached { --lift: calc(var(--attlift, calc(var(--ch) * .13)) * -1); }
+.seat.top .card.attached { --lift: var(--attlift, calc(var(--ch) * .13)); }
 .card.hostc { z-index: 2; }
 .badges { position: absolute; inset: 0; pointer-events: none; z-index: 4; transform: translateY(var(--lift, 0px)); transition: transform .5s cubic-bezier(.3,.75,.25,1); }
 /* attacking creatures step forward over the step strip rather than under it */
@@ -357,7 +357,9 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .b-pt.up { color: #b9f5a6; } .b-pt.down { color: #ffb3a6; }
 .b-loy { position: absolute; right: 2px; bottom: 2px; font-family: var(--title); font-weight: 900; font-size: max(10px, calc(var(--cw) * .15)); color: #fff; padding: 0 5px; background: #222; border: 1px solid #ddd; clip-path: polygon(0 0,100% 0,100% 70%,50% 100%,0 70%); }
 .b-ctr { position: absolute; left: 2px; top: 2px; display: flex; flex-direction: column; gap: 1px; }
-.b-ctr span { font-size: max(9px, calc(var(--cw) * .12)); font-weight: 700; padding: 0 4px; border-radius: 8px; color: #fff; background: #2f6e3a; border: 1px solid #9fe0a8; white-space: nowrap; }
+.b-ctr { max-width: calc(100% - 4px); }
+.b-ctr span { font-size: max(9px, calc(var(--cw) * .12)); font-weight: 700; padding: 0 4px; border-radius: 8px; color: #fff; background: #2f6e3a; border: 1px solid #9fe0a8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.card.tapped .b-ctr { max-width: calc(var(--ch) - 4px); }
 .b-ctr span.neg { background: #7a2418; border-color: #f0a090; }
 .b-dmg { position: absolute; right: 2px; top: 38%; font-family: var(--title); font-weight: 900; font-size: max(10px, calc(var(--cw) * .14)); color: #fff; padding: 0 4px; background: var(--bad); border: 1px solid #ffb0a0; border-radius: 2px; }
 .b-tok { position: absolute; left: 50%; bottom: 1px; transform: translateX(-50%); font-family: var(--title); font-size: 8px; letter-spacing: .6px; color: var(--gilt-hi); background: rgba(0,0,0,.75); padding: 0 4px; border-radius: 2px; }
@@ -630,3 +632,19 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .hv-cell .hv-pt { font-family: var(--title); font-weight: 700; margin-top: 4px; }
 .hv-cell .hv-act { margin-top: 6px; font-family: var(--title); font-size: 11.5px; font-weight: 700; color: #5a3a08; }
 @media (max-width: 1000px) { .handview { bottom: 10px; } }
+
+/* ------------------------------------------------------------------ text stays inside its box */
+.ce, .scap, .btxt, .bwhy, .bsub, .btitle, .wait-item, .dprompt, .dhelp, .ptext, .pnote, .paction, .speech, .lastact, .mine .grid2 > span, .logline, .hv-text, .cmdinfo { overflow-wrap: anywhere; min-width: 0; }
+.cmdinfo { max-height: 100%; overflow: hidden; }
+.seat.tinypiles .pile .plabel small { display: none; }
+.pile .plabel small { overflow: hidden; text-overflow: clip; white-space: nowrap; }
+.pile .plabel { overflow: hidden; }
+.handcount, .pname, .pmeta { min-width: 0; }
+.tl-ticks b { max-width: 40px; overflow: hidden; }
+.timeline .btn:disabled { filter: grayscale(1) brightness(.6); }
+/* compact nameplates keep to a few short lines (the full stats are in the tooltip), so they don't eat the card rows */
+.seat.compact .pstats { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seat.compact .pstats > span { white-space: nowrap; }
+.seat.compact .plate .peffects { max-height: 36px; overflow: hidden; }
+/* while live, the Live button is lit but has nothing to do */
+.btn.live.on:disabled { filter: none; color: #fff4e0; cursor: default; }

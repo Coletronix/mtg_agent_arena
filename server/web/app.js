@@ -2374,7 +2374,20 @@ function buildDecisionUI(d, token) {
     inp.oninput = mine.validate;
     mine.validate();
     const acts = el("div", "actions"); acts.append(inp, ok);
-    box.append(el("div", "dim", `Between ${d.min} and ${d.max ?? "∞"}`), acts, err);
+    const range = el("div", "dim", `Between ${d.min} and ${d.max ?? "∞"}`);
+    if (d.times_cost) {
+      // keyword costs paid N times (Multikicker etc.): show what the count adds up to
+      const generic = /^\{(\d+)\}$/.exec(d.times_cost);
+      const show = () => {
+        const v = Number(inp.value);
+        const n = Number.isInteger(v) && v >= 0 ? v : 0;
+        range.textContent = n === 0 ? "0 = pay nothing extra"
+          : `${n} × ${d.times_cost} = ` + (generic ? `{${n * Number(generic[1])}}` : Array(n).fill(d.times_cost).join("")) + " extra";
+      };
+      inp.addEventListener("input", show);
+      show();
+    }
+    box.append(range, acts, err);
     return box;
   } else if (d.type === "declare_attackers" || d.type === "declare_blockers") {
     const atk = d.type === "declare_attackers";

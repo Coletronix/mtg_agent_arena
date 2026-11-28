@@ -932,8 +932,25 @@ public class AgentGuiGame extends AbstractGuiGame {
 
     private Integer askNumber(String prompt, int min, int max) {
         if (max <= min) return min;
+        // Forge asks keyword costs (Multikicker, Replicate, ...) as "Choose Amount for Multikicker: {2}". That reads like
+        // a mana amount, but it is how many times to pay the cost, so say so.
+        java.util.regex.Matcher kw = prompt == null ? null
+                : java.util.regex.Pattern.compile("^Choose Amount for ([^:]+): (.+)$").matcher(prompt.trim());
+        String timesCost = null;
+        if (kw != null && kw.matches()) {
+            timesCost = kw.group(2).trim();
+            prompt = "How many times do you want to pay " + kw.group(1).trim() + " " + timesCost + "? Each time adds "
+                    + timesCost + " to the cost; 0 means don't pay it at all (you pay only the spell's normal cost).";
+        }
         Decision d = new Decision("number", prompt);
-        if (prompt != null && prompt.contains("X")) {
+        if (timesCost != null) {
+            d.payload.put("times_cost", timesCost);
+            try {
+                d.payload.put("untapped_mana_sources", untappedManaSources(me()));
+                if (me().getManaPool().totalMana() > 0) d.payload.put("mana_in_pool", me().getManaPool().totalMana());
+            } catch (Exception ignored) { }
+            d.payload.put("note", "This is a count of times, not an amount of mana: answering 2 adds " + timesCost + " twice.");
+        } else if (prompt != null && prompt.contains("X")) {
             try {
                 d.payload.put("untapped_mana_sources", untappedManaSources(me()));
                 if (me().getManaPool().totalMana() > 0) d.payload.put("mana_in_pool", me().getManaPool().totalMana());

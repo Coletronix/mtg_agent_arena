@@ -132,6 +132,13 @@ public final class HttpApi {
                 Log.info("Closed game " + g.id + " (by the host)");
                 return Json.obj("ok", true, "closed", g.id);
             }
+            if (p.length == 4 && p[3].equals("pace") && method.equals("POST")) {
+                requireHost(ex, q, g);
+                Integer delay = Json.integer(body(ex), "forge_ai_delay_ms");
+                if (delay == null) throw new ApiError(400, "Give \"forge_ai_delay_ms\".");
+                g.setForgeDelay(delay);
+                return Json.obj("ok", true, "forge_ai_delay_ms", g.forgeDelayMs);
+            }
             if (p.length == 4 && p[3].equals("concede") && method.equals("POST")) {
                 requireHost(ex, q, g);
                 JsonObject b = body(ex);
@@ -303,6 +310,8 @@ public final class HttpApi {
         g.autoPassWhenNoActions = Json.bool(b, "auto_pass_when_no_actions", true);
         Integer cat = Json.integer(b, "concede_after_timeouts");
         if (cat != null) g.concedeAfterTimeouts = Math.max(0, cat);
+        Integer delay = Json.integer(b, "forge_ai_delay_ms");
+        if (delay != null) g.setForgeDelay(delay);
         boolean agentsChooseNames = Json.bool(b, "agents_choose_names", true);
         for (int i = 0; i < seatDefs.size(); i++) {
             JsonObject so = seatDefs.get(i);
@@ -337,6 +346,7 @@ public final class HttpApi {
         GameSession g = new GameSession(id, old.gameType, old.decisionTimeoutSeconds, old.startingLife);
         g.autoPassWhenNoActions = old.autoPassWhenNoActions;
         g.concedeAfterTimeouts = old.concedeAfterTimeouts;
+        g.forgeDelayMs = old.forgeDelayMs;
         g.parentId = old.id;
         for (Seat s : old.seats) {
             Seat n = g.addSeat(s.kind, s.deck, s.name, carryTokens ? s.token : null);

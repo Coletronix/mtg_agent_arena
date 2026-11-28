@@ -207,6 +207,10 @@
          "concede_after_timeouts": {
           "type": "integer"
          },
+         "forge_ai_delay_ms": {
+          "type": "integer",
+          "description": "Pause after each Forge AI move, 0-30000 ms (default 2000)."
+         },
          "starting_life": {
           "type": "integer"
          }
@@ -558,6 +562,51 @@
     "responses": {
      "200": {
       "description": "The new game's lobby, host_key, closed (old id or null) and tokens_carried."
+     }
+    }
+   }
+  },
+  "/api/games/{id}/pace": {
+   "post": {
+    "summary": "Host only: set how long the game pauses after each Forge AI move.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "key",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": ["forge_ai_delay_ms"],
+        "properties": {
+         "forge_ai_delay_ms": {
+          "type": "integer",
+          "description": "0-30000 ms; 0 is full speed."
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "ok and the delay now in effect."
      }
     }
    }

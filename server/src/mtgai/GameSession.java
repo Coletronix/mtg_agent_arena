@@ -31,6 +31,9 @@ public final class GameSession {
     /** With a decision timeout: concede for a seat after this many timeouts in a row (0 = never). */
     public volatile int concedeAfterTimeouts = 3;
     public final Integer startingLife;
+    /** How long the game waits after each of the Forge AI's moves (see {@link ForgePacer}); the host can change it. */
+    public volatile int forgeDelayMs = DEFAULT_FORGE_DELAY_MS;
+    public static final int DEFAULT_FORGE_DELAY_MS = 2000, MAX_FORGE_DELAY_MS = 30_000;
 
     public volatile Status status = Status.LOBBY;
     public volatile String error;
@@ -93,6 +96,8 @@ public final class GameSession {
         seats.add(s);
         return s;
     }
+
+    public void setForgeDelay(int ms) { forgeDelayMs = Math.max(0, Math.min(ms, MAX_FORGE_DELAY_MS)); }
 
     public boolean isOver() { return status == Status.FINISHED || status == Status.ERROR; }
 
@@ -186,6 +191,7 @@ public final class GameSession {
             record(-1, "info", "Game started: " + gameType + ", " + seats.size() + " players.");
             g.subscribeToEvents(timeline.new PriorityListener());
             timeline.start();
+            g.subscribeToEvents(new ForgePacer(this, g));  // after the timeline, which records the moment first
             g.getAction().invoke(() -> {
                 try {
                     if (startState == null) match.startGame(g);
@@ -459,6 +465,7 @@ public final class GameSession {
         m.put("status", status.name().toLowerCase());
         m.put("format", gameType == GameType.Commander ? "commander" : "constructed");
         m.put("decision_timeout_s", decisionTimeoutSeconds);
+        m.put("forge_ai_delay_ms", forgeDelayMs);
         m.put("created_at", createdAt);
         if (error != null) m.put("error", error);
         if (winner != null) m.put("winner", winner);

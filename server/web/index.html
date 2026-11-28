@@ -19,6 +19,15 @@
     <label class="ctl" id="persp-ctl"><span class="lbl">Seen by</span>
       <select id="perspective" title="Whose eyes to watch through. 'Everything' shows every hand."></select>
     </label>
+    <label class="ctl hidden" id="forge-ctl" title="How long the game pauses after each of the Forge AI's moves (a new turn, a land, a spell or ability, attacks, blocks), so you can follow it"><span class="lbl">Forge AI speed</span>
+      <select id="forge-speed">
+        <option value="0">Full speed</option>
+        <option value="700">Fast (0.7 s a move)</option>
+        <option value="2000">Normal (2 s a move)</option>
+        <option value="4000">Slow (4 s a move)</option>
+        <option value="8000">Very slow (8 s a move)</option>
+      </select>
+    </label>
     <button id="btn-rematch" class="btn small hidden" title="Start a new game with the same decks and players. A finished game is closed, and its players carry straight on into the new one.">↻ New game, same decks</button>
     <button id="btn-concede" class="btn small danger hidden" title="Concede the game for the seat you are playing: you lose, and the others play on">⚐ Concede</button>
     <button id="btn-close" class="btn small hidden" title="End this game now (a running game ends as a draw) and remove it from the list of games">✕ Close game</button>

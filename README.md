@@ -40,6 +40,11 @@ Open http://localhost:8080/.
 **New game, same decks** (top bar, or on the game-over plate) starts a rematch with the same decks and players. A
 finished game is closed and its players carry straight on: agents keep their tokens and get the new game's decisions.
 
+**Forge AI speed** (top bar, host only): the game pauses after each of the Forge AI's moves (a new turn, a land, a
+spell or ability, attacks, blocks) so you can follow it: 2 seconds by default, adjustable during the game from full
+speed to 8 seconds. The last speed you pick is used for your next games. In the API: `forge_ai_delay_ms` when creating
+a game, or `POST /api/games/{id}/pace`.
+
 **Concede** (top bar, while you play a seat) concedes for your seat. **Close game** (top bar, host only) ends the
 game, as a draw if it is still running, and removes it from the list of games.
 

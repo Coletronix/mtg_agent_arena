@@ -73,6 +73,9 @@ function initLobby() {
       decision_timeout_s: parseInt($("#timeout").value || "0", 10),
       agents_choose_names: $("#agent-names").checked,
     };
+    // the Forge AI speed last picked in a game carries over to new ones
+    const delay = store("mtgai-forge-delay", null);
+    if (delay != null) body.forge_ai_delay_ms = delay;
     const life = parseInt($("#life").value, 10);
     if (life > 0) body.starting_life = life;
     msg.className = "msg"; msg.textContent = "Fetching the decks from Archidekt…";
@@ -319,6 +322,10 @@ function renderTopbar(lobby) {
   $("#btn-rematch").classList.toggle("hidden", !S.key || lobby.status === "lobby");
   $("#btn-rematch").classList.toggle("primary", lobby.status === "finished" || lobby.status === "error");
   $("#btn-close").classList.toggle("hidden", !S.key);
+  // only the host sets the pace, and only where the Forge AI plays
+  const fs = $("#forge-speed");
+  $("#forge-ctl").classList.toggle("hidden", !S.key || lobby.status === "finished" || lobby.status === "error" || lobby.forge_ai_delay_ms == null || !lobby.seats.some((s) => s.controller === "forge_ai"));
+  if (document.activeElement !== fs && !S.settingPace) showForgeSpeed(lobby.forge_ai_delay_ms);
   const mySeat = playingSeat(S.game);
   // the seat this browser plays can concede while the game runs (and that player is still in it)
   const cb = $("#btn-concede");
@@ -2556,6 +2563,24 @@ async function closeGame() {
   } catch (e) { alert("Could not close the game: " + e.message); }
 }
 
+/** Shows a game's Forge AI pause, adding an entry for a value (set through the API) that isn't in the list. */
+function showForgeSpeed(ms) {
+  const fs = $("#forge-speed"), v = String(ms);
+  if (![...fs.options].some((o) => o.value === v)) { const o = el("option"); o.value = v; o.textContent = `${ms / 1000} s a move`; fs.append(o); }
+  fs.value = v;
+}
+
+async function setForgeSpeed(ms) {
+  if (!S.key) return;
+  S.settingPace = true;
+  try {
+    await api("POST", `/api/games/${S.game}/pace?key=${encodeURIComponent(S.key)}`, { forge_ai_delay_ms: ms });
+    put("mtgai-forge-delay", ms);
+    if (S.lobby) S.lobby.forge_ai_delay_ms = ms;
+  } catch (e) { alert("Could not change the speed: " + e.message); }
+  finally { S.settingPace = false; $("#forge-speed").blur(); }
+}
+
 // ================================================================ controls
 
 function toggleSide(force) {
@@ -2583,6 +2608,7 @@ function initControls() {
   $("#btn-chronicle").onclick = () => toggleSide();
   $("#btn-rematch").onclick = () => spawnGame("rematch");
   $("#btn-concede").onclick = concedeMine;
+  $("#forge-speed").onchange = (e) => setForgeSpeed(Number(e.target.value));
   $("#btn-close").onclick = closeGame;
   $("#tl-branch").onclick = () => spawnGame("branch");
   const vp = $("#viewpanel"), vb = $("#btn-view");

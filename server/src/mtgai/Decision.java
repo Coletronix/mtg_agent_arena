@@ -47,6 +47,8 @@ public final class Decision {
     public volatile String answerSummary;
     /** Optional short justification the agent gave with its answer (shown to spectators only). */
     public volatile String reasoning;
+    /** Kept in the game's history on disk only, never shown to agents (e.g. what was left out of the options and why). */
+    public final Map<String, Object> debug = new LinkedHashMap<>();
 
     public Decision(String type, String prompt) {
         this.type = type;

@@ -259,8 +259,10 @@ public class AgentGuiGame extends AbstractGuiGame {
             inp.passPriority();
             return;
         }
-        List<SpellAbility> playable = playableAbilities(me);
+        List<Map<String, Object>> notOffered = new ArrayList<>();
+        List<SpellAbility> playable = playableAbilities(me, notOffered);
         if (playable.isEmpty() && seat.session.autoPassWhenNoActions) {
+            if (!notOffered.isEmpty()) seat.session.recordFile.event("auto_pass", Json.obj("seat", seat.index, "why", "no playable actions", "not_offered", notOffered));
             seat.session.autoPass(seat, "no playable actions");
             inp.passPriority();
             return;
@@ -271,6 +273,7 @@ public class AgentGuiGame extends AbstractGuiGame {
                 .append("), ").append(StateView.phaseName(phase)).append(". ");
         prompt.append(stackEmpty ? "The stack is empty." : "The stack has " + game.getStack().size() + " item(s); the top one will resolve if everyone passes.");
         Decision d = new Decision("priority", prompt.toString());
+        d.debug.put("not_offered", notOffered);
         d.addOption("pass", stackEmpty ? "Pass priority (move to the next step)" : "Pass priority (let the top of the stack resolve)", null, null);
         Map<String, Integer> baseCount = new HashMap<>();
         for (SpellAbility sa : playable) baseCount.merge(actionBase(sa), 1, Integer::sum);
@@ -344,7 +347,7 @@ public class AgentGuiGame extends AbstractGuiGame {
     }
 
     /** Every non-mana spell, land play and ability this player could start right now and can probably afford. */
-    private List<SpellAbility> playableAbilities(Player me) {
+    private List<SpellAbility> playableAbilities(Player me, List<Map<String, Object>> notOffered) {
         Game game = me.getGame();
         List<SpellAbility> candidates = new ArrayList<>();
         Set<Integer> seen = new HashSet<>();
@@ -365,17 +368,29 @@ public class AgentGuiGame extends AbstractGuiGame {
                 Log.error("playable scan failed for " + c, e);
             }
         }
+        // cards in hand that Forge itself won't let this player start now (timing, restrictions...)
+        Set<Integer> withCandidates = new HashSet<>();
+        for (SpellAbility sa : candidates) withCandidates.add(sa.getHostCard().getId());
+        for (Card c : me.getCardsIn(ZoneType.Hand)) {
+            if (!withCandidates.contains(c.getId()))
+                notOffered.add(Json.obj("card", Ids.card(c.getView()), "name", c.getName(), "why", "Forge says it can't be played now"));
+        }
         List<SpellAbility> out = new ArrayList<>();
         me.runWithController(() -> {
             for (SpellAbility sa : candidates) {
                 try {
-                    boolean afford = sa.getPayCosts() == null || !sa.getPayCosts().hasManaCost()
-                            || ComputerUtilMana.canPayManaCost(sa, me, 0, false);
+                    String why = null;
+                    if (sa.getPayCosts() != null && sa.getPayCosts().hasManaCost() && !ComputerUtilMana.canPayManaCost(sa, me, 0, false))
+                        why = "mana cost can't be paid";
                     // non-mana costs too (tap another creature, sacrifice, discard...): an action whose cost can't be
                     // paid would only be cancelled again
-                    if (afford && sa.getPayCosts() != null && !sa.isLandAbility())
-                        afford = forge.game.cost.CostPayment.canPayAdditionalCosts(sa.getPayCosts(), sa, false, me);
-                    if (afford && (sa.isLandAbility() || ComputerUtilAbility.isFullyTargetable(sa))) out.add(sa);
+                    else if (sa.getPayCosts() != null && !sa.isLandAbility() && !forge.game.cost.CostPayment.canPayAdditionalCosts(sa.getPayCosts(), sa, false, me))
+                        why = "other costs can't be paid";
+                    else if (!sa.isLandAbility() && !ComputerUtilAbility.isFullyTargetable(sa))
+                        why = "no legal targets";
+                    if (why == null) out.add(sa);
+                    else notOffered.add(Json.obj("card", Ids.card(sa.getHostCard().getView()), "name", sa.getHostCard().getName(),
+                            "ability", truncate(describeAbility(sa), 200), "why", why));
                 } catch (Exception e) {
                     out.add(sa); // when in doubt, offer it
                 }

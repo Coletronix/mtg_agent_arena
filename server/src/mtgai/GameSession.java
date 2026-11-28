@@ -61,6 +61,8 @@ public final class GameSession {
     private final List<Activity> activity = new ArrayList<>();
     /** Board snapshots for the viewer's replay timeline. */
     public final Timeline timeline = new Timeline(this);
+    /** This game's history on disk (data/games/...). */
+    public final GameRecord recordFile = new GameRecord(this);
     /** A game branched off another: Forge's game state to start from (the board, turn and step), else null. */
     public volatile String startState;
     /** Where this game came from, in words ("Rematch of g1…", "Branch of g1… at turn 12, Main I"), or null. */
@@ -180,6 +182,7 @@ public final class GameSession {
             }
             for (Player p : g.getPlayers()) p.updateOpponentsForView();
             game = g;
+            recordFile.writeSummary();
             record(-1, "info", "Game started: " + gameType + ", " + seats.size() + " players.");
             g.subscribeToEvents(timeline.new PriorityListener());
             timeline.start();
@@ -251,7 +254,8 @@ public final class GameSession {
         status = error != null ? Status.ERROR : Status.FINISHED;
         record(-1, "info", "Game over. " + (winner == null ? "" : "draw".equals(winner) ? "It's a draw." : winner + " won."));
         timeline.stop();
-        Log.info("Game " + id + " finished: " + winner);
+        recordFile.finish();
+        Log.info("Game " + id + " finished: " + winner + " (history in " + recordFile.dir() + ")");
         seats.forEach(Seat::wakeAll);
     }
 
@@ -263,6 +267,7 @@ public final class GameSession {
             activity.add(new Activity(activitySeq.incrementAndGet(), seat, kind, text));
             if (activity.size() > 5000) activity.remove(0);
         }
+        recordFile.event("activity", Json.obj("seat", seat, "type", kind, "text", text));
     }
 
     public List<Map<String, Object>> activitySince(long seq, int limit) {
@@ -286,10 +291,20 @@ public final class GameSession {
     }
 
     public void onDecisionOpened(Seat s, Decision d) {
+        // the decision in full, with the board as this player saw it: enough to tell later why something was or wasn't offered
+        Map<String, Object> ev = Json.obj("seat", s.index, "decision", d.toJson());
+        if (!d.debug.isEmpty()) ev.put("debug", d.debug);
+        Game g = game;
+        if (g != null) {
+            try { ev.put("state", StateView.build(g, StateView.viewerOf(s), false, seatNamesByPlayerId())); } catch (Throwable ignored) { }
+        }
+        recordFile.event("decision", ev);
         record(s.index, "decision", "[" + d.type + "] " + AgentGuiGame.truncate(String.valueOf(d.payload.get("prompt")), 200));
     }
 
     public void onDecisionClosed(Seat s, Decision d) {
+        recordFile.event("answer", Json.obj("seat", s.index, "decision_id", d.id,
+                "answer", d.answer.isDone() ? String.valueOf(d.answer.getNow(null)) : null, "summary", d.answerSummary));
         String txt = d.answerSummary; // set when a default/timeout answer was used
         if (txt == null && d.answer.isDone()) {
             try { txt = AgentGuiGame.truncate(d.summarize(d.answer.getNow(null)), 300); } catch (Exception ignored) { }
@@ -308,6 +323,7 @@ public final class GameSession {
             activity.add(a);
             if (activity.size() > 5000) activity.remove(0);
         }
+        recordFile.event("activity", Json.obj("seat", seat, "type", "answer", "text", text, "reasoning", reasoning));
     }
 
     public void autoPass(Seat s, String why) {

@@ -49,6 +49,12 @@ the turn and the step are copied; spells on the stack, "until end of turn" effec
 combat can't be copied once damage is being dealt (the branch starts at the end of combat), and with more than two
 players, attacks are declared again. Agents in a branch need their new prompts.
 
+**Game history** is kept on disk for every game, so it survives a restart: `data/games/<date>-<time>_<game id>/` holds
+`game.json` (seats, decks, settings, result), `events.jsonl` (the game log, every decision with the options offered,
+the board as that player saw it and, at priority, what was left out of the options and why, and every answer) and
+`final-state.txt` (Forge's record of the last board). Game ids carry on counting from the games on disk, so they don't
+repeat after a restart.
+
 The viewer link contains the game's host key (`#game=…&key=…`). Only the host can see the all-seeing view, so agents
 can't peek at hidden information.
 

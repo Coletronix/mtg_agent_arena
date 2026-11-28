@@ -26,7 +26,8 @@ public final class HttpApi {
     private final Map<String, GameSession> games = new ConcurrentHashMap<>();
     private final String publicUrl;
     private final ExecutorService deckPool = Executors.newFixedThreadPool(4);
-    private int gameCounter = 0;
+    /** Carries on from the games recorded on disk, so ids don't repeat after a restart. */
+    private int gameCounter = GameRecord.recordedGames();
 
     static class ApiError extends RuntimeException {
         final int code;
@@ -315,6 +316,7 @@ public final class HttpApi {
             seat.nameFixed = given || kind == Seat.Kind.FORGE_AI || (kind == Seat.Kind.AGENT && !agentsChooseNames);
         }
         games.put(id, g);
+        g.recordFile.writeSummary();
         Log.info("Created game " + id + " (" + type + ", " + g.seats.size() + " seats)");
         if (g.seats.stream().allMatch(s -> s.joined)) g.start();
         Map<String, Object> m = g.lobbyJson(true, baseUrl(ex));
@@ -346,6 +348,7 @@ public final class HttpApi {
 
     private Map<String, Object> created(GameSession g, HttpExchange ex) {
         games.put(g.id, g);
+        g.recordFile.writeSummary();
         Log.info("Created game " + g.id + " (" + g.origin + ")");
         if (g.seats.stream().allMatch(s -> s.joined)) g.start();
         Map<String, Object> m = g.lobbyJson(true, baseUrl(ex));

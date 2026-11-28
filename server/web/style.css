@@ -61,6 +61,7 @@ a { color: var(--gilt-hi); }
 #gb-id { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .plaque.playing { background: linear-gradient(180deg, #d9ecff, #7fa9d6 60%, #3f6c9c); cursor: help; }
 .viewpanel.parchment { position: fixed; top: calc(var(--topbar-h) + 4px); right: 10px; z-index: 95; display: grid; gap: 8px; padding: 12px 16px; min-width: 220px; font-size: 14.5px; }
+.viewpanel .report-issue { justify-self: end; font-size: 12.5px; color: var(--ink-soft); }
 .viewpanel h3 { margin: 0 0 2px !important; font-size: 12px !important; letter-spacing: 1.2px !important; color: var(--ink-soft) !important; }
 .viewpanel label { white-space: nowrap; font-size: 14.5px;  display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--ink); font-family: var(--body); }
 @media (max-width: 1100px) { .brand { font-size: 0; gap: 0; } .ctl .lbl { display: none; } }

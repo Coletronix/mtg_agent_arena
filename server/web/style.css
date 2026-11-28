@@ -250,12 +250,18 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .a-piles { --slh: calc(var(--ch) - 17px); }
 .czslot { --ch: var(--slh); --cw: calc(var(--slh) / 1.396); display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 0 0 auto; }
 .czslot .pile.cz { cursor: default; display: grid; place-items: center; }
+.czslot .pile.cz .plabel small { font-size: max(7px, calc(var(--cw) * .095)); }
+.czslot .czhint { margin-bottom: 14px; }
 .czslot.nocmd .pile.cz { display: none; }
 .czhint { font-size: max(8.5px, calc(var(--cw) * .11)); line-height: 1.15; color: rgba(243,220,143,.6); text-align: center; padding: 0 3px; font-style: italic; }
-.libcount { font-family: var(--title); font-weight: 700; font-size: 12px; line-height: 15px; color: var(--gilt-hi); white-space: nowrap; }
-.libcount small { font-size: 9px; letter-spacing: .4px; opacity: .75; font-weight: 500; }
+/* the library: a little deck icon and a count, set apart from the commander's own label */
+.libcount { display: inline-flex; align-items: center; gap: 4px; font-family: var(--title); font-weight: 700; font-size: 12px; line-height: 15px; color: #e9dcb6; white-space: nowrap;
+  padding: 0 5px 0 3px; border-radius: 8px; background: rgba(0,0,0,.28); border: 1px solid rgba(243,220,143,.22); }
+.libcount small { font-size: 9.5px; letter-spacing: .3px; opacity: .8; font-weight: 500; }
+.minideck { width: 8px; height: 11px; border-radius: 1.5px; flex: 0 0 auto; background: linear-gradient(135deg, #3a6a98, #1d3c5e); border: 1px solid #c9a24a;
+  box-shadow: 1px -1px 0 -0.5px #1d3c5e, 1px -1px 0 0 #c9a24a; }
 .libcount.haslook { cursor: pointer; text-decoration: underline dotted; }
-.czslot.nocmd .libcount { display: flex; flex-direction: column; align-items: center; line-height: 1.1; font-size: 16px; }
+.czslot.nocmd .libcount { font-size: 14px; }
 .seat.tinypiles .libcount small { display: none; }
 
 /* compact seats (several players on one side): the battlefield gets the room */

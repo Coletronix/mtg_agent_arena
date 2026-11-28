@@ -930,7 +930,7 @@ function buildSeat(pid) {
     <div class="a-back rowc"><div class="lands"></div><div class="others"></div><span class="zonetag">Lands &amp; permanents</span></div>
     <div class="a-hand"><div class="hand-cards"></div><span class="handcount"></span><button class="btn small handbtn hidden" title="Read the whole hand: every card at once, large, with its full text">⤢</button></div>
     <div class="a-plate"><div class="plate"><div class="life">–</div><div class="pinfo"><div class="pname"></div><div class="pmeta"></div><div class="pstats"></div><div class="effects peffects"></div></div><div class="status hidden"></div><div class="speech"></div></div></div>
-    <div class="a-piles"><div class="pile gy emptyp" title="Graveyard (click to look through it)"><span class="plabel"><small>Graveyard</small><b>0</b></span></div><div class="czslot"><div class="pile cz emptyp"><span class="czhint"></span></div><div class="libcount" title="Cards left in the library"><small>Library</small> <b>0</b></div></div></div>
+    <div class="a-piles"><div class="pile gy emptyp" title="Graveyard (click to look through it)"><span class="plabel"><small>Graveyard</small><b>0</b></span></div><div class="czslot"><div class="pile cz emptyp"><span class="czhint"></span><span class="plabel"><small>Commander</small></span></div><div class="libcount" title="Cards left in the library"><span class="minideck"></span><b>0</b> <small>in library</small></div></div></div>
     <div class="a-exile"><div class="pile ex emptyp" title="Exile (click to look through it)"><span class="plabel"><small>Exile</small><b>0</b></span></div></div>`;
   const rec = {
     root: d, pos: null,

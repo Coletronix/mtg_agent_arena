@@ -120,7 +120,7 @@ public final class Seat {
             int timeout = session.decisionTimeoutSeconds;
             long deadline = timeout > 0 ? System.currentTimeMillis() + timeout * 1000L : Long.MAX_VALUE;
             while (true) {
-                if (session.isOver()) return d.defaultAnswer;
+                if (session.isOver() || session.ended) return d.defaultAnswer;
                 if (concedeRequested) {
                     JsonObject c = new JsonObject();
                     c.addProperty("concede", true);

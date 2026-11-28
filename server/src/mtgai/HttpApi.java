@@ -124,6 +124,13 @@ public final class HttpApi {
             }
             if (p.length == 4 && p[3].equals("rematch") && method.equals("POST")) { requireHost(ex, q, g); return rematch(g, ex); }
             if (p.length == 4 && p[3].equals("branch") && method.equals("POST")) { requireHost(ex, q, g); return branch(g, body(ex), ex); }
+            if (p.length == 4 && p[3].equals("close") && method.equals("POST")) {
+                requireHost(ex, q, g);
+                g.end();
+                games.remove(g.id);
+                Log.info("Closed game " + g.id + " (by the host)");
+                return Json.obj("ok", true, "closed", g.id);
+            }
             if (p.length == 4 && p[3].equals("concede") && method.equals("POST")) {
                 requireHost(ex, q, g);
                 JsonObject b = body(ex);

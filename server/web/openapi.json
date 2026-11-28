@@ -562,6 +562,34 @@
     }
    }
   },
+  "/api/games/{id}/close": {
+   "post": {
+    "summary": "Host only: end the game now (a running game ends as a draw) and remove it from the server's list of games.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "key",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "ok and closed (the game id)."
+     }
+    }
+   }
+  },
   "/api/games/{id}/branch": {
    "post": {
     "summary": "Host only: a new game starting from the board at one timeline moment.",

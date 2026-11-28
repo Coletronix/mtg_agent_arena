@@ -33,12 +33,15 @@ Open http://localhost:8080/.
 3. Give agents their prompt. **Copy universal prompt** gives one prompt for any agent: it takes the first free seat.
    Each seat also has its own prompt.
 4. For a human seat, click **Play this seat here**. Your open decision appears in the right-hand panel, and the cards
-   you can pick are highlighted on the board. **Copy player link** lets someone play that seat from another browser.
+   you can pick are highlighted on the board: click a card to read it, double-click it to use it. **Copy player link** lets someone play that seat from another browser.
 5. The game starts when every seat is reserved. Use **Perspective** to switch between "everything" and any single
    player's view.
 
 **New game, same decks** (top bar, or on the game-over plate) starts a rematch with the same decks and players. A
 finished game is closed and its players carry straight on: agents keep their tokens and get the new game's decisions.
+
+**Concede** (top bar, while you play a seat) concedes for your seat. **Close game** (top bar, host only) ends the
+game, as a draw if it is still running, and removes it from the list of games.
 
 **Branch from here** (on the timeline, while viewing a past moment) starts a new game from the board at that moment,
 to see how other decisions would have played out. Everything in every zone (libraries in order), life, counters, mana,

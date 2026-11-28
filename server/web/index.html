@@ -20,6 +20,8 @@
       <select id="perspective" title="Whose eyes to watch through. 'Everything' shows every hand."></select>
     </label>
     <button id="btn-rematch" class="btn small hidden" title="Start a new game with the same decks and players. A finished game is closed, and its players carry straight on into the new one.">↻ New game, same decks</button>
+    <button id="btn-concede" class="btn small danger hidden" title="Concede the game for the seat you are playing: you lose, and the others play on">⚐ Concede</button>
+    <button id="btn-close" class="btn small hidden" title="End this game now (a running game ends as a draw) and remove it from the list of games">✕ Close game</button>
     <button id="btn-chronicle" class="btn small" title="Show or hide the side panel (your moves and the chronicle)">Chronicle</button>
     <div class="viewmenu">
       <button id="btn-view" class="btn small" title="Display settings" aria-haspopup="true" aria-expanded="false">View ▾</button>
@@ -114,10 +116,10 @@
       <div id="gameover" class="gameover hidden"></div>
     </div>
     <div id="timeline" class="timeline">
-      <button class="btn small" id="tl-start" title="Back to the first moment (Home)">⏮</button>
-      <button class="btn small" id="tl-prev" title="One moment back (←)">◀</button>
+      <button class="btn small" id="tl-start" title="Back to the first moment (Home)" aria-label="First moment"><svg class="tl-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="2" height="11"/><path d="M9 2.5 L3.8 8 L9 13.5 Z"/><path d="M15 2.5 L9.8 8 L15 13.5 Z"/></svg></button>
+      <button class="btn small" id="tl-prev" title="One moment back (←)" aria-label="One moment back"><svg class="tl-ico flip" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5 L11 8 L3 13.5 Z"/><rect x="12" y="2.5" width="2" height="11"/></svg></button>
       <button class="btn small" id="tl-play" title="Replay from here (Space)">▶</button>
-      <button class="btn small" id="tl-next" title="One moment forward (→)">▶▏</button>
+      <button class="btn small" id="tl-next" title="One moment forward (→)" aria-label="One moment forward"><svg class="tl-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5 L11 8 L3 13.5 Z"/><rect x="12" y="2.5" width="2" height="11"/></svg></button>
       <div class="tl-track" id="tl-track"><div id="tl-turns" class="tl-turns"></div><div id="tl-head" class="tl-head hidden"></div></div>
       <span id="tl-label" class="tl-label">Live</span>
       <button class="btn small hidden" id="tl-branch" title="Start a new game from the board at this moment, to try different decisions">⑂ Branch from here</button>
@@ -151,7 +153,7 @@
     <h2>How to read the table</h2>
     <div class="helpgrid">
       <div><b>Your side and theirs.</b> The player you watch sits at the bottom; opponents sit across the table, their cards facing you, just like a real game.</div>
-      <div><b>Rows.</b> Creatures stand in the front row, nearest the middle. Lands and other permanents sit in the back row. Each player's library, graveyard and exile are on their right; the commander waits in the command zone on their left.</div>
+      <div><b>Rows.</b> Creatures stand in the front row, nearest the middle. Lands and other permanents sit in the back row. Each player's graveyard and exile are on their right; the commander waits in the command zone beside the graveyard, with the number of cards left in the library under it.</div>
       <div><b>Turned sideways</b> means <i>tapped</i>: the card has been used this turn. A faded creature has just arrived and can't attack yet.</div>
       <div><span class="key atk"></span> <b>Red arrows</b> are attacks. <span class="key blk"></span> <b>Blue arrows</b> are blocks. <span class="key tgt"></span> <b>Gold arrows</b> show what a spell or ability is aimed at.</div>
       <div><b>The stack</b> (middle right) holds spells and abilities waiting to happen. The top one resolves first.</div>
@@ -159,15 +161,15 @@
       <div><b>Announcements.</b> Each move is announced with the player's own reasoning: as a banner in the middle of the table, or (while you play a seat) as small notes at the side. Change their style and pace under <i>View</i>.</div>
       <div><b>Chains of effects.</b> In the chronicle, triggered abilities say what set them off (⚡ … because …) and what a resolving spell or ability did is indented under it (↳). Spells that leave the stack stay there a moment marked <i>✓ Done</i>; point at a stack entry to light up its source and targets.</div>
       <div><b>Replay.</b> The bar under the table has one block per turn, in the colour of the player whose turn it was: click a turn (or drag along the bar) to go back to it, or press ▶ to replay with every move announced again. Page Up / Page Down jump a turn.</div>
-      <div><b>Hover any card</b> to read it in full. Card names in the chronicle light up the card on the table.</div>
+      <div><b>Click any card</b> to read it in full (click elsewhere or press Esc to put it away). Card names in the chronicle light up the card on the table; click one to read it.</div>
     </div>
     <h2 class="help-sub">Playing a seat yourself</h2>
     <div class="helpgrid">
-      <div><b>Your move</b> appears at the top of the right-hand panel whenever the game needs a decision from you. Cards you can use glow gold on the table; hover one to see what clicking it does.</div>
-      <div><b>Playing a land or casting a spell:</b> click the glowing card in your hand, or its button in the panel. Hovering a button lights up its card on the table.</div>
+      <div><b>Your move</b> appears at the top of the right-hand panel whenever the game needs a decision from you. Cards you can use glow gold on the table; click one to read it and see what it does, <b>double-click</b> it to do it.</div>
+      <div><b>Playing a land or casting a spell:</b> double-click the glowing card in your hand, or press its button in the panel. Hovering a button lights up its card on the table.</div>
       <div><b>Mana is paid for you</b> by tapping your lands automatically; the chronicle says which ones were tapped. Tick <i>Choose which lands to tap</i> in the panel to pick them yourself.</div>
-      <div><b>Passing</b> moves the game to the next step. <i>Pass until end of turn</i> skips ahead until something needs your answer.</div>
-      <div><b>Choosing targets or cards:</b> click the options (or the glowing cards); when several are allowed, press <i>Confirm</i>. Your picks glow green.</div>
+      <div><b>Passing</b> moves the game to the next step. <i>Pass until end of turn</i> skips ahead until something needs your answer. <i>Concede</i> in the top bar gives the game up.</div>
+      <div><b>Choosing targets or cards:</b> click the options (or double-click the glowing cards); when several are allowed, press <i>Confirm</i>. Your picks glow green.</div>
       <div><b>Hidden information:</b> while you play, you see only your own hand. Everything is revealed once the game ends.</div>
     </div>
     <div class="row"><button class="btn primary" id="help-close">To the table</button></div>

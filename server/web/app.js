@@ -318,6 +318,14 @@ function renderTopbar(lobby) {
   // only the host can start games from this one
   $("#btn-rematch").classList.toggle("hidden", !S.key || lobby.status === "lobby");
   $("#btn-rematch").classList.toggle("primary", lobby.status === "finished" || lobby.status === "error");
+  $("#btn-close").classList.toggle("hidden", !S.key);
+  const mySeat = playingSeat(S.game);
+  // the seat this browser plays can concede while the game runs (and that player is still in it)
+  const cb = $("#btn-concede");
+  const lost = !!S.shown?.players?.find((p) => p.is_you)?.has_lost;
+  const canConcede = mySeat != null && !!myToken(S.game, mySeat) && lobby.status === "running" && !lost;
+  if (!canConcede || cb.dataset.game !== S.game) { cb.disabled = false; setText(cb, "⚐ Concede"); cb.dataset.game = S.game; }
+  cb.classList.toggle("hidden", !canConcede);
   const st = $("#gb-status");
   setText(st, lobby.status + (lobby.winner ? " — " + lobby.winner + " won" : ""));
   st.className = "plaque " + lobby.status;
@@ -660,17 +668,22 @@ function appendLog(e) {
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
-// hovering a card name anywhere highlights that card on the table and shows it
+// pointing at a card name anywhere lights that card up on the table; clicking the name shows the card
 document.addEventListener("mouseover", (e) => {
   const r = e.target.closest && e.target.closest(".cref");
   if (!r) return;
   const id = r.dataset.ref;
-  const c = known.get(id);
   els.get(id)?.classList.add("spot");
-  if (c) showPreview(c, e);
-  r.addEventListener("mouseleave", () => { els.get(id)?.classList.remove("spot"); hidePreview(); }, { once: true });
+  r.addEventListener("mouseleave", () => els.get(id)?.classList.remove("spot"), { once: true });
 });
-document.addEventListener("mousemove", (e) => { if (e.target.closest && e.target.closest(".cref")) movePreview(e); });
+document.addEventListener("click", (e) => {
+  const r = e.target.closest && e.target.closest(".cref");
+  const c = r && known.get(r.dataset.ref);
+  if (c && !isBack(c)) showPreview(c, e, "", r);
+});
+// the card shown stays until a click elsewhere (or Escape)
+document.addEventListener("mousedown", (e) => { if (!(e.target.closest && e.target.closest(".card, .cref, .fnote, #preview"))) hidePreview(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") hidePreview(); });
 
 // ================================================================ cards
 
@@ -757,10 +770,9 @@ function cardEl(key, c) {
     d = el("div", "card");
     d.dataset.id = key;
     d.innerHTML = `<div class="face"></div><div class="badges"></div>`;
-    d.onmouseenter = (e) => { const cc = d._card; if (cc && !isBack(cc)) showPreview(cc, e, actionHint(key), d); };
-    d.onmousemove = movePreview;
-    d.onmouseleave = hidePreview;
-    d.onclick = (e) => { e.stopPropagation(); clickCard(d.dataset.stack && mine.refs.has(d.dataset.stack) ? d.dataset.stack : key, d); };
+    // one click shows the card in full; a double click does what the card can do for the open decision
+    d.onclick = (e) => { e.stopPropagation(); const cc = d._card; if (cc && !isBack(cc)) showPreview(cc, e, actionHint(d.dataset.stack && mine.refs.has(d.dataset.stack) ? d.dataset.stack : key), d); };
+    d.ondblclick = (e) => { e.stopPropagation(); clickCard(d.dataset.stack && mine.refs.has(d.dataset.stack) ? d.dataset.stack : key, d); };
     els.set(key, d);
   }
   d._card = c;
@@ -823,7 +835,7 @@ function openPile(title, cards, anchor) {
     const c = { ...(known.get(c0.id) || {}), ...c0 };
     const d = el("div", "card"); d.innerHTML = `<div class="face"></div><div class="badges"></div>`;
     fillFace(d.firstElementChild, c);
-    if (!isBack(c)) { d.onmouseenter = (e) => showPreview(c, e, "", d); d.onmousemove = movePreview; d.onmouseleave = hidePreview; }
+    if (!isBack(c)) d.onclick = (e) => showPreview(c, e, "", d);
     const cell = el("div", "pcell");
     cell.append(d, el("div", "pname-s", esc(i === 0 && cards.length > 1 ? "newest · " : "") + esc(isBack(c) ? "face down" : c.name || "")));
     grid.append(cell);
@@ -840,7 +852,7 @@ function openPile(title, cards, anchor) {
   pop.style.left = left + "px"; pop.style.top = top + "px";
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#popover").classList.add("hidden"); });
-document.addEventListener("mousedown", (e) => { const pop = $("#popover"); if (!pop.classList.contains("hidden") && !pop.contains(e.target) && !e.target.closest(".pile")) pop.classList.add("hidden"); });
+document.addEventListener("mousedown", (e) => { const pop = $("#popover"); if (!pop.classList.contains("hidden") && !pop.contains(e.target) && !e.target.closest(".pile, .libcount")) pop.classList.add("hidden"); });
 
 // ================================================================ the table
 
@@ -917,23 +929,22 @@ function buildSeat(pid) {
     <div class="a-front rowc"><span class="zonetag">Creatures</span></div>
     <div class="a-back rowc"><div class="lands"></div><div class="others"></div><span class="zonetag">Lands &amp; permanents</span></div>
     <div class="a-hand"><div class="hand-cards"></div><span class="handcount"></span><button class="btn small handbtn hidden" title="Read the whole hand: every card at once, large, with its full text">⤢</button></div>
-    <div class="a-cmd"><div class="cmd-cards"></div><div class="cmdinfo"></div></div>
     <div class="a-plate"><div class="plate"><div class="life">–</div><div class="pinfo"><div class="pname"></div><div class="pmeta"></div><div class="pstats"></div><div class="effects peffects"></div></div><div class="status hidden"></div><div class="speech"></div></div></div>
-    <div class="a-piles"><div class="pile gy emptyp" title="Graveyard (click to look through it)"><span class="plabel"><small>Graveyard</small><b>0</b></span></div><div class="pile lib" title="Library"><div class="cardback stackfx"></div><span class="plabel"><small>Library</small><b>0</b></span></div></div>
+    <div class="a-piles"><div class="pile gy emptyp" title="Graveyard (click to look through it)"><span class="plabel"><small>Graveyard</small><b>0</b></span></div><div class="czslot"><div class="pile cz emptyp"><span class="czhint"></span></div><div class="libcount" title="Cards left in the library"><small>Library</small> <b>0</b></div></div></div>
     <div class="a-exile"><div class="pile ex emptyp" title="Exile (click to look through it)"><span class="plabel"><small>Exile</small><b>0</b></span></div></div>`;
   const rec = {
     root: d, pos: null,
     front: $(".a-front", d), lands: $(".lands", d), others: $(".others", d), hand: $(".hand-cards", d), handcount: $(".handcount", d),
-    cmd: $(".cmd-cards", d), cmdinfo: $(".cmdinfo", d), plate: $(".plate", d), life: $(".life", d), pname: $(".pname", d), pmeta: $(".pmeta", d),
-    pstats: $(".pstats", d), status: $(".status", d), speech: $(".speech", d), gy: $(".pile.gy", d), lib: $(".pile.lib", d), ex: $(".pile.ex", d),
+    cmd: $(".pile.cz", d), czslot: $(".czslot", d), czhint: $(".czhint", d), libcount: $(".libcount", d), plate: $(".plate", d), life: $(".life", d), pname: $(".pname", d), pmeta: $(".pmeta", d),
+    pstats: $(".pstats", d), status: $(".status", d), speech: $(".speech", d), gy: $(".pile.gy", d), lib: $(".czslot", d), ex: $(".pile.ex", d),
     handArea: $(".a-hand", d), handbtn: $(".handbtn", d),
   };
   rec.handbtn.onclick = (e) => { e.stopPropagation(); if (handView.pid === pid) closeHandView(); else openHandView(pid); };
   rec.gy.onclick = () => { const p = S.shown?.players.find((x) => x.id === pid); if (p) openPile(`${p.name}'s graveyard`, p.graveyard || [], rec.gy); };
   rec.ex.onclick = () => { const p = S.shown?.players.find((x) => x.id === pid); if (p) openPile(`${p.name}'s exile`, p.exile || [], rec.ex); };
-  rec.lib.onclick = () => { const p = S.shown?.players.find((x) => x.id === pid); if (p?.library_top) openPile(`Top of ${p.name}'s library`, [p.library_top], rec.lib); };
+  rec.libcount.onclick = () => { const p = S.shown?.players.find((x) => x.id === pid); if (p?.library_top) openPile(`Top of ${p.name}'s library`, [p.library_top], rec.libcount); };
   // a player can be picked (as a target, or the player to attack) by clicking their nameplate
-  rec.plate.onclick = () => clickCard(pid, rec.plate);
+  rec.plate.ondblclick = () => clickCard(pid, rec.plate);
   rec.plate.onmouseenter = (e) => { const h = actionHint(pid); if (h) { rec.plate.title = h; } else rec.plate.removeAttribute("title"); void e; };
   seatEls.set(pid, rec);
   return rec;
@@ -1143,21 +1154,21 @@ function renderBoard(s, opts = {}) {
     rec.handcount.classList.toggle("hidden", readable);
     if (readable) setText(rec.handbtn, `${p.hand_count} in hand ⤢`);
 
-    // command zone: commanders as cards, effects and emblems as little tags
+    // command zone: the commander sits beside the graveyard (with the library's count under it);
+    // effects and emblems are little tags on the nameplate
     const cz = p.command_zone || [];
     const cmdCards = cz.filter((c) => !isEffect(c)).map((c) => { const e = cardEl(c.id, c); used.add(c.id); e.classList.remove("grouped", "attached", "hostc", "tapped"); e.style.marginLeft = e.style.marginRight = ""; return e; });
-    placeRow(rec.cmd, null, cmdCards);
+    pileCards(rec.cmd, cmdCards);
+    const cmdrs = p.commanders || [];
+    rec.czslot.classList.toggle("nocmd", !cmdrs.length && !cmdCards.length);
+    rec.cmd.classList.toggle("emptyp", !cmdCards.length);
+    // a commander away from the command zone leaves a note of where it went
+    setText(rec.czhint, cmdCards.length ? "" : cmdrs.length ? "♛ " + [...new Set(cmdrs.map((c) => whereIs(c.id, s, c.zone)))].join(" · ") : "");
+    if (cmdrs.length) rec.cmd.title = "Command zone · " + cmdrs.map((c) => `${plain(c.name)}: ${whereIs(c.id, s, c.zone)}`).join(" · ");
+    else rec.cmd.removeAttribute("title");
     const effects = cz.filter(isEffect);
-    // a compact seat whose command zone is empty gives that column to the battlefield
-    // compact seats show effects and emblems on the nameplate, and an empty command zone gives its column away
-    const compact = rec.root.classList.contains("compact");
-    if (compact && !cmdCards.length) rec.root.style.setProperty("--lcol", "0px");
-    else rec.root.style.removeProperty("--lcol");
-    const cmdrs = (p.commanders || []).map((c) => `${esc(c.name)} <span class="dim">· ${whereIs(c.id, s, c.zone)}</span>`);
     const effHTML = effects.map((c) => `<span class="effect" title="${esc(plain(c.name) + ": " + (c.text || ""))}">${esc(plain(c.name).replace(/'s Effect$/, ""))}</span>`).join("");
-    setHTML(rec.cmdinfo, (cmdrs.length ? `<b>COMMANDER</b>${cmdrs.join("<br>")}` : "") +
-      (effects.length && !compact ? `<div class="effects">${effHTML}</div>` : ""));
-    setHTML($(".peffects", rec.plate), compact ? effHTML : "");
+    setHTML($(".peffects", rec.plate), effHTML);
 
     // graveyard & exile: the top two cards are shown on the pile
     const gyTop = (p.graveyard || []).slice(-2);
@@ -1170,9 +1181,9 @@ function renderBoard(s, opts = {}) {
     pileCards(rec.ex, exEls);
     rec.ex.classList.toggle("emptyp", !exEls.length);
     setText($(".plabel b", rec.ex), (p.exile || []).length);
-    setText($(".plabel b", rec.lib), p.library_count);
-    rec.lib.classList.toggle("emptyp", !p.library_count);
-    $(".stackfx", rec.lib).classList.toggle("hidden", !p.library_count);
+    setText($("b", rec.libcount), p.library_count);
+    rec.libcount.classList.toggle("haslook", !!p.library_top);
+    rec.libcount.title = "Cards left in the library" + (p.library_top ? " (click to see the top card)" : "");
 
     renderPlate(p, rec, s, pend.get(p.id));
   }
@@ -1244,7 +1255,7 @@ function renderBoard(s, opts = {}) {
     rec.root.style.setProperty("--atklift", Math.round(Math.min(sz.ch * 0.16, slack)) + "px");
     rec.root.style.setProperty("--attlift", Math.round(Math.min(sz.ch * 0.13, slack)) + "px");
     // piles too narrow for their word show just the count (the word is in their tooltip)
-    rec.root.classList.toggle("tinypiles", rec.lib.offsetWidth > 0 && rec.lib.offsetWidth < 50);
+    rec.root.classList.toggle("tinypiles", rec.gy.offsetWidth > 0 && rec.gy.offsetWidth < 50);
   }
 
   // 6. the rest travel from where they were
@@ -1661,10 +1672,10 @@ function feedNote(ev, pace) {
     (!ev.turn && (ev.subHTML || ev.sub) ? `<div class="fsub">${ev.subHTML || esc(ev.sub)}</div>` : "") +
     (ev.reasoning ? `<div class="fwhy">${richReasoning(shorten(ev.reasoning, 220))}</div>` : "") + `</div>`;
   if (cid) { fillFace($(".fimg .face", n), known.get(cid)); n.dataset.card = cid; }
-  // pointing at a note shows its card in full and lights it up on the table
-  n.onmouseenter = (e) => { if (cid) { els.get(cid)?.classList.add("spot"); showPreview(known.get(cid), e, ""); } n.classList.add("hold"); };
-  n.onmousemove = movePreview;
-  n.onmouseleave = () => { if (cid) els.get(cid)?.classList.remove("spot"); hidePreview(); n.classList.remove("hold"); };
+  // pointing at a note holds it and lights its card up on the table; clicking it shows the card in full
+  n.onmouseenter = () => { if (cid) els.get(cid)?.classList.add("spot"); n.classList.add("hold"); };
+  n.onmouseleave = () => { if (cid) els.get(cid)?.classList.remove("spot"); n.classList.remove("hold"); };
+  n.onclick = (e) => { const c = cid && known.get(cid); if (c && !isBack(c)) showPreview(c, e, "", n); };
   box.prepend(n);
   while (box.children.length > 4) box.lastElementChild.remove();
   const life = (ev.turn ? 5000 : 9000 + Math.min(8000, (ev.reasoning || "").length * 40)) * Math.max(pace, 0.6);
@@ -2063,7 +2074,7 @@ function updateJump() {
   const r = panel.getBoundingClientRect();
   const closed = !settings.side;
   setText(btn, closed ? "Your move · show panel" : "Your move ↓");
-  btn.title = closed ? "Open the side panel to see your options (or click a glowing card)" : "Scroll down to your decision";
+  btn.title = closed ? "Open the side panel to see your options (or double-click a glowing card)" : "Scroll down to your decision";
   btn.classList.toggle("show", open && (closed || r.top > innerHeight - 40 || r.bottom < 60));
 }
 window.addEventListener("scroll", () => updateJump(), { passive: true });
@@ -2141,8 +2152,8 @@ function shortAction(label) {
 function actionHint(key) {
   const acts = !replay.on && mine.refs.get(key);
   if (!acts || !acts.length) return "";
-  if (acts.length === 1) return acts[0].disabled ? "Didn't work a moment ago: " + plain(acts[0].label) : "Click: " + plain(acts[0].label);
-  return `Click to choose between ${acts.length} actions`;
+  if (acts.length === 1) return acts[0].disabled ? "Didn't work a moment ago: " + plain(acts[0].label) : "Double-click: " + plain(acts[0].label);
+  return `Double-click to choose between ${acts.length} actions`;
 }
 
 /** Quick buttons on the strip across the middle of the table: the open decision's main answers (pass, confirm,
@@ -2188,12 +2199,12 @@ function renderHandView() {
     const d = el("div", "card"); d.innerHTML = `<div class="face"></div><div class="badges"></div>`;
     fillFace(d.firstElementChild, c);
     const acts = !replay.on && mine.refs.get(c.id);
-    const hint = acts && acts.length ? (acts.length === 1 ? (acts[0].disabled ? "" : "Click: " + plain(acts[0].label)) : `Click to choose between ${acts.length} actions`) : "";
+    const hint = acts && acts.length ? (acts.length === 1 ? (acts[0].disabled ? "" : "Double-click: " + plain(acts[0].label)) : `Double-click to choose between ${acts.length} actions`) : "";
     cell.append(d, el("div", "hv-text",
       `<div class="hv-name"><span>${esc(c.name || "")}</span><span>${manaHTML(c.mana_cost)}</span></div><div class="hv-type">${esc(c.type || "")}</div>` +
       `<div class="hv-body">${esc(c.text || "")}</div>${c.power != null ? `<div class="hv-pt">${c.power}/${c.toughness}</div>` : c.loyalty != null ? `<div class="hv-pt">Loyalty ${c.loyalty}</div>` : ""}` +
       (hint ? `<div class="hv-act">${esc(hint)}</div>` : "")));
-    if (hint) { cell.classList.add("selectable"); cell.onclick = () => clickCard(c.id, cell); }
+    if (hint) { cell.classList.add("selectable"); cell.ondblclick = () => clickCard(c.id, cell); }
     grid.append(cell);
   }
   box.replaceChildren(head, grid);
@@ -2220,16 +2231,11 @@ async function submitMine(token, answer, errBox, label) {
   } catch (e) { errBox.textContent = e.message; restore(); }
 }
 
-/** Lights up a card on the table (and shows it) while the pointer is on one of its buttons in the panel. */
+/** Lights up a card on the table while the pointer is on one of its buttons in the panel. */
 function linkHover(node, cardId) {
   if (!cardId) return;
-  node.addEventListener("mouseenter", (e) => {
-    els.get(cardId)?.classList.add("spot");
-    const c = known.get(cardId) || els.get(cardId)?._card;
-    if (c && !isBack(c)) showPreview(c, e, "");
-  });
-  node.addEventListener("mousemove", movePreview);
-  node.addEventListener("mouseleave", () => { els.get(cardId)?.classList.remove("spot"); hidePreview(); });
+  node.addEventListener("mouseenter", () => els.get(cardId)?.classList.add("spot"));
+  node.addEventListener("mouseleave", () => els.get(cardId)?.classList.remove("spot"));
 }
 
 async function manaToggle(token) {
@@ -2264,7 +2270,7 @@ function buildDecisionUI(d, token) {
 
   if (d.type === "priority") {
     const acts = opts.filter((o) => o.id !== "pass");
-    if (acts.length) box.append(el("div", "dhelp", "Click a glowing card on the table, or a button below."));
+    if (acts.length) box.append(el("div", "dhelp", "Double-click a glowing card on the table, or press a button below."));
     else box.append(el("div", "dhelp", "Nothing you can play right now."));
     const groups = new Map(KIND_GROUPS.map(([k]) => [k, []]));
     for (const o of acts) (groups.get(o.kind) || groups.get("activate_ability")).push(o);
@@ -2309,8 +2315,8 @@ function buildDecisionUI(d, token) {
     const count = el("span", "chosen-count");
     const showCount = () => setText(count, `${mine.chosen.size} chosen`);
     const paying = /Pay Mana Cost/i.test(d.prompt || "");
-    if (paying) box.append(el("div", "dhelp", "Click a glowing land or mana source to tap it for mana, or press Auto to let the game pick."));
-    else if (ents.length) box.append(el("div", "dhelp", single ? "Click one option (or its glowing card)." : `Choose ${d.min === d.max ? d.min : d.min + " to " + d.max}: click options or the glowing cards, then Confirm.`));
+    if (paying) box.append(el("div", "dhelp", "Double-click a glowing land or mana source to tap it for mana, or press Auto to let the game pick."));
+    else if (ents.length) box.append(el("div", "dhelp", single ? "Click one option (or double-click its glowing card)." : `Choose ${d.min === d.max ? d.min : d.min + " to " + d.max}: click options or double-click the glowing cards, then Confirm.`));
     // how many may be picked: Confirm stays grey until the count is allowed
     const lo = Math.max(0, d.min ?? 0), hi = d.max == null ? Infinity : d.max;
     let okBtn = null;
@@ -2372,7 +2378,7 @@ function buildDecisionUI(d, token) {
     return box;
   } else if (d.type === "declare_attackers" || d.type === "declare_blockers") {
     const atk = d.type === "declare_attackers";
-    box.append(el("div", "dhelp", atk ? "Pick a target for each creature that should attack (or click it on the table), then declare." : "Pick which attacker each of your creatures blocks (or click it on the table), then declare."));
+    box.append(el("div", "dhelp", atk ? "Pick a target for each creature that should attack (or double-click it on the table), then declare." : "Pick which attacker each of your creatures blocks (or double-click it on the table), then declare."));
     const rows = el("div", "grid2");
     const sels = [];
     const list = atk ? d.attackers : d.blockers;
@@ -2510,6 +2516,33 @@ async function spawnGame(kind) {
   } catch (e) { alert("Could not start the new game: " + e.message); }
 }
 
+/** Concedes the game for the seat this browser plays. */
+async function concedeMine() {
+  const seat = playingSeat(S.game), token = seat != null && myToken(S.game, seat);
+  if (!token || !confirm("Concede this game? You lose, and the other players play on.")) return;
+  const b = $("#btn-concede");
+  b.disabled = true;
+  try {
+    const r = await fetch("/api/agent/concede", { method: "POST", headers: { Authorization: "Bearer " + token } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status);
+    setText(b, "⚐ Conceding…");
+    poll();
+  } catch (e) { b.disabled = false; alert("Could not concede: " + e.message); }
+}
+
+/** Ends this game (a running one as a draw), removes it from the list, and goes back to the lobby. */
+async function closeGame() {
+  if (!S.key) return;
+  const running = S.lobby?.status === "running" || S.lobby?.status === "lobby";
+  if (!confirm(running ? "End this game now (as a draw) and close it? It is removed from the list of games, replay included." : "Close this game? It is removed from the list of games, replay included.")) return;
+  try {
+    await api("POST", `/api/games/${S.game}/close?key=${encodeURIComponent(S.key)}`, {});
+    stopReplay(true);
+    location.hash = "";
+    refreshGames();
+  } catch (e) { alert("Could not close the game: " + e.message); }
+}
+
 // ================================================================ controls
 
 function toggleSide(force) {
@@ -2536,6 +2569,8 @@ function initControls() {
   $("#opt-images").onchange = (e) => { settings.images = e.target.checked; saveSettings(); faceSig.clear(); if (S.shown) renderBoard(S.shown, { animate: false }); };
   $("#btn-chronicle").onclick = () => toggleSide();
   $("#btn-rematch").onclick = () => spawnGame("rematch");
+  $("#btn-concede").onclick = concedeMine;
+  $("#btn-close").onclick = closeGame;
   $("#tl-branch").onclick = () => spawnGame("branch");
   const vp = $("#viewpanel"), vb = $("#btn-view");
   vb.onclick = (e) => { e.stopPropagation(); vp.classList.toggle("hidden"); vb.setAttribute("aria-expanded", String(!vp.classList.contains("hidden"))); };

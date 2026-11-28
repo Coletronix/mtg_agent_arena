@@ -94,6 +94,24 @@ public final class GameSession {
 
     public boolean isOver() { return status == Status.FINISHED || status == Status.ERROR; }
 
+    /** Set when the host ends the game early: open decisions get their default answer so the game can stop. */
+    public volatile boolean ended = false;
+
+    /** Ends a running game now, as a draw (players still waiting on a decision are released). */
+    public void end() {
+        if (isOver()) return;
+        ended = true;
+        record(-1, "info", "The host ended the game.");
+        Game g = game;
+        if (g != null) {
+            try { g.setGameOver(GameEndReason.Draw); } catch (Throwable t) { Log.error("end game " + id, t); }
+        } else {
+            status = Status.FINISHED;
+            finishedAt = System.currentTimeMillis();
+        }
+        seats.forEach(Seat::wakeAll);
+    }
+
     public Seat seatByToken(String token) {
         for (Seat s : seats) if (s.token.equals(token)) return s;
         return null;
@@ -225,7 +243,8 @@ public final class GameSession {
         try {
             if (!g.isGameOver()) g.setGameOver(GameEndReason.Draw);
             GameOutcome o = g.getOutcome();
-            if (o != null) winner = o.isDraw() ? "draw" : o.getWinningLobbyPlayer().getName();
+            if (ended) winner = "draw";  // the host ended it: nobody won
+            else if (o != null) winner = o.isDraw() ? "draw" : o.getWinningLobbyPlayer().getName();
         } catch (Throwable t) {
             Log.error("outcome", t);
         }

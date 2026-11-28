@@ -202,17 +202,17 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
   transition: box-shadow .5s, border-color .5s;
 }
 .seat.bottom { grid-template-columns: var(--lcol, 210px) minmax(0,1fr) var(--rcol, 160px);
-  grid-template-areas: "cmd front exile" "cmd back piles" "plate hand hand"; }
+  grid-template-areas: "front front exile" "back back piles" "plate hand hand"; }
 .seat.top { grid-template-columns: var(--rcol, 160px) minmax(0,1fr) var(--lcol, 210px);
   grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-areas: "hand hand plate" "piles back cmd" "exile front cmd"; }
+  grid-template-areas: "hand hand plate" "piles back back" "exile front front"; }
 .seat.active { border-color: var(--gilt); box-shadow: inset 0 0 26px rgba(243,220,143,.14), 0 0 0 1px rgba(243,220,143,.5), 0 0 18px rgba(243,220,143,.18); }
 .seat.lost { filter: grayscale(.85) brightness(.6); flex: 0 0 240px; grid-template: auto / 1fr !important; grid-template-areas: "plate" !important; align-content: center; }
 .seat.lost > :not(.a-plate) { display: none !important; }
 .seat.lost .a-plate { grid-area: plate !important; width: auto !important; justify-self: stretch !important; }
 .seats-row.allgone { flex: 0 0 auto; }
 .seat .a-front { grid-area: front; } .seat .a-back { grid-area: back; } .seat .a-hand { grid-area: hand; }
-.seat .a-cmd { grid-area: cmd; } .seat .a-plate { grid-area: plate; } .seat .a-piles { grid-area: piles; } .seat .a-exile { grid-area: exile; }
+.seat .a-plate { grid-area: plate; } .seat .a-piles { grid-area: piles; } .seat .a-exile { grid-area: exile; }
 .rowc { display: flex; align-items: center; min-width: 0; min-height: 0; position: relative; }
 /* players across the table: their rows run right to left; the cards are placed in reverse order (not row-reverse,
    which browsers lay out wrongly with overlapping negative margins) */
@@ -227,12 +227,6 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .zonetag { position: absolute; font-family: var(--title); font-size: 9.5px; letter-spacing: 1.2px; color: rgba(243,220,143,.28); text-transform: uppercase; pointer-events: none; }
 .seat.bottom .zonetag { left: 4px; top: 0; } .seat.top .zonetag { right: 4px; bottom: 0; }
 
-.a-cmd { display: flex; align-items: center; gap: 6px; min-height: 0; }
-.seat.top .a-cmd { flex-direction: row-reverse; }
-.cmd-cards { display: flex; gap: 4px; align-items: center; }
-.cmdinfo { font-size: 12.5px; color: #e9dcb6; line-height: 1.25; min-width: 0; }
-.cmdinfo .dim { color: #bfae84; font-size: 12px; }
-.cmdinfo b { font-family: var(--title); font-size: 10.5px; letter-spacing: .8px; color: var(--gilt-hi); display: block; }
 .effects { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
 .peffects:empty { display: none; }
 .plate .effect { background: rgba(110,80,24,.14); border-color: rgba(110,80,24,.45); color: var(--ink); font-size: 11px; }
@@ -252,16 +246,23 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .pile .badges { display: none; }
 .pile .card { position: absolute !important; left: 0; top: 0; }
 .pile:hover .plabel { filter: brightness(1.15); }
+/* the commander's slot beside the graveyard, a little shorter than a card so the library's count fits under it */
+.a-piles { --slh: calc(var(--ch) - 17px); }
+.czslot { --ch: var(--slh); --cw: calc(var(--slh) / 1.396); display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 0 0 auto; }
+.czslot .pile.cz { cursor: default; display: grid; place-items: center; }
+.czslot.nocmd .pile.cz { display: none; }
+.czhint { font-size: max(8.5px, calc(var(--cw) * .11)); line-height: 1.15; color: rgba(243,220,143,.6); text-align: center; padding: 0 3px; font-style: italic; }
+.libcount { font-family: var(--title); font-weight: 700; font-size: 12px; line-height: 15px; color: var(--gilt-hi); white-space: nowrap; }
+.libcount small { font-size: 9px; letter-spacing: .4px; opacity: .75; font-weight: 500; }
+.libcount.haslook { cursor: pointer; text-decoration: underline dotted; }
+.czslot.nocmd .libcount { display: flex; flex-direction: column; align-items: center; line-height: 1.1; font-size: 16px; }
+.seat.tinypiles .libcount small { display: none; }
 
 /* compact seats (several players on one side): the battlefield gets the room */
 .seat.compact { --lcol: calc(var(--cw) + 10px); --rcol: calc(var(--pcw) * 2 + 16px); gap: 3px 6px; padding: 5px 6px; }
 .seat.compact .a-piles, .seat.compact .a-exile { --cw: var(--pcw); --ch: var(--pch); gap: 6px; }
 .seat.compact .a-exile { justify-content: center; }
 .seat.compact .pile .plabel small { font-size: 7px; }
-.seat.compact .a-cmd { flex-direction: column; justify-content: center; align-items: center; }
-.seat.compact .cmdinfo b, .seat.compact .cmdinfo > :not(.effects) { display: none; }
-.seat.compact .cmdinfo { font-size: 0; }
-.seat.compact .cmdinfo .effects { font-size: 11px; justify-content: center; }
 .seat.compact .effect { max-width: calc(var(--cw) + 6px); }
 .seat.compact .zonetag { display: none; }
 .seat.compact .plate { padding: 4px 6px 4px 4px; gap: 6px; }
@@ -651,8 +652,7 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 @media (max-width: 1000px) { .handview { bottom: 10px; } }
 
 /* ------------------------------------------------------------------ text stays inside its box */
-.ce, .scap, .btxt, .bwhy, .bsub, .btitle, .wait-item, .dprompt, .dhelp, .ptext, .pnote, .paction, .speech, .lastact, .mine .grid2 > span, .logline, .hv-text, .cmdinfo { overflow-wrap: anywhere; min-width: 0; }
-.cmdinfo { max-height: 100%; overflow: hidden; }
+.ce, .scap, .btxt, .bwhy, .bsub, .btitle, .wait-item, .dprompt, .dhelp, .ptext, .pnote, .paction, .speech, .lastact, .mine .grid2 > span, .logline, .hv-text { overflow-wrap: anywhere; min-width: 0; }
 .seat.tinypiles .pile .plabel small { display: none; }
 .pile .plabel small { overflow: hidden; text-overflow: clip; white-space: nowrap; }
 .pile .plabel { overflow: hidden; }
@@ -697,3 +697,10 @@ input[type=checkbox] { accent-color: var(--gilt-lo); }
 .fnote.fturn { justify-content: center; text-align: center; border-left-width: 1px; }
 .fnote.fturn .ftitle { font-size: 15px; }
 .tl-turns.tight .tl-turn { font-size: 8.5px; letter-spacing: -.3px; }
+
+/* a double click acts on a card or nameplate: it shouldn't select text on the way */
+.card, .plate, .hv-cell, .libcount { user-select: none; -webkit-user-select: none; }
+.card, .fnote, .cref { cursor: pointer; }
+.tl-ico { width: 13px; height: 13px; fill: currentColor; display: block; }
+.tl-ico.flip { transform: scaleX(-1); }
+#tl-start, #tl-prev, #tl-next { display: inline-grid; place-items: center; }

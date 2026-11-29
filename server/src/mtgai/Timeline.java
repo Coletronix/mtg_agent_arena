@@ -35,8 +35,8 @@ public final class Timeline {
             this.index = index; this.time = time; this.turn = turn; this.phase = phase; this.activePlayer = activePlayer;
             this.activitySeq = activitySeq; this.logSize = logSize; this.gz = gz; this.forgeGz = forgeGz; this.stackBusy = stackBusy;
         }
-        Map<String, Object> meta() {
-            return Json.obj("i", index, "time", time, "turn", turn, "phase", phase, "active", activePlayer, "branchable", forgeGz != null, "stack_busy", stackBusy);
+        Map<String, Object> meta(forge.game.Game g) {
+            return Json.obj("i", index, "time", time, "turn", turn, "round", Rounds.of(g, turn), "phase", phase, "active", activePlayer, "branchable", forgeGz != null, "stack_busy", stackBusy);
         }
     }
 
@@ -179,7 +179,7 @@ public final class Timeline {
 
     public List<Map<String, Object>> index() {
         List<Map<String, Object>> out = new ArrayList<>();
-        synchronized (snaps) { for (Snapshot s : snaps) out.add(s.meta()); }
+        synchronized (snaps) { for (Snapshot s : snaps) out.add(s.meta(session.game)); }
         return out;
     }
 
@@ -197,7 +197,7 @@ public final class Timeline {
             if (s == null && !snaps.isEmpty()) { s = snaps.get(snaps.size() - 1); prev = snaps.size() > 1 ? snaps.get(snaps.size() - 2) : null; }
         }
         if (s == null) return null;
-        Map<String, Object> m = new LinkedHashMap<>(s.meta());
+        Map<String, Object> m = new LinkedHashMap<>(s.meta(session.game));
         m.put("state", Json.GSON.fromJson(gunzip(s.gz), Map.class));
         long fromSeq = prev == null ? 0 : prev.activitySeq;
         int fromLog = prev == null ? 0 : prev.logSize;

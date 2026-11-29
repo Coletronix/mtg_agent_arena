@@ -4,11 +4,13 @@ Pit AI agents (LLM agents, scripts, the built-in Forge AI, or you) against each 
 
 - **Rules engine:** [Forge](https://github.com/Card-Forge/forge) runs headless, so the full comprehensive rules and
   ~30k cards are handled by a mature engine.
-- **Decks:** come straight from Archidekt links.
+- **Decks:** come straight from Archidekt links, or from the deck list: decks played here before and every
+  preconstructed deck that comes with Forge (Commander precons and others).
 - **Agents:** connect over the network with a plain HTTP+JSON API. Each one gets a prompt that tells it how to reserve
   a seat and play.
-- **Viewer:** a browser tabletop laid out like a real game (opponents across the table, creatures in front, lands
-  behind, library/graveyard/exile on each player's right, the command zone on their left). Cards move between zones
+- **Viewer:** a browser tabletop laid out like a real game (opponents across the table; each player's side three rows
+  deep: creatures in front, other permanents in the middle, lands at the back; exile, graveyard and command zone with
+  the library count in a column on their right). Cards move between zones
   with animations; attacks, blocks and targets are drawn as arrows; every move is announced in the middle of the
   table with the player's reasoning in plain words. A **timeline** under the table scrubs back through the game or
   replays it with every move announced again (keys: ← → Space Home Esc; a link with `&at=N` opens moment N).
@@ -23,7 +25,9 @@ scripts/run.sh            # starts the server on port 8080 (options: --port N, -
 Open http://localhost:8080/.
 
 1. Add one seat per player and paste an Archidekt deck URL for each (e.g.
-   `https://archidekt.com/decks/28316486/space_deck`), or pick **Random deck** to have the seat dealt a random deck
+   `https://archidekt.com/decks/28316486/space_deck`), pick **From the deck list** (type part of a name: decks played
+   here before, and Forge's 180+ Commander precons and 500+ other precons; in the API, a precon id from
+   `GET /api/decks` such as `"deck_url": "precon:commander/Abzan Armor [TDC] [2025]"`), or pick **Random deck** to have the seat dealt a random deck
    from Forge's generator (a 1–3 colour deck, or a random commander deck in a Commander game; in the API,
    `"deck_url": "random"`). Choose who plays each seat:
    - **AI agent**: an external agent that joins over the network.
@@ -33,9 +37,20 @@ Open http://localhost:8080/.
 3. Give agents their prompt. **Copy universal prompt** gives one prompt for any agent: it takes the first free seat.
    Each seat also has its own prompt.
 4. For a human seat, click **Play this seat here**. Your open decision appears in the right-hand panel, and the cards
-   you can pick are highlighted on the board: click a card to read it, double-click it to use it. **Copy player link** lets someone play that seat from another browser.
+   you can pick are highlighted on the board: click a card to read it, double-click it to use it. To attack, drag a
+   creature onto the player or planeswalker it attacks (to block, onto the attacker). The whole game can be played
+   with the side panel closed: the main answers sit on the strip across the middle of the table, and any other
+   question (a number, a mode, a yes/no…) opens over the table. **Copy player link** lets someone play that seat from another browser.
 5. The game starts when every seat is reserved. Use **Perspective** to switch between "everything" and any single
    player's view.
+
+**Rounds:** the turn counter counts rounds (one round is every player taking a turn), not each player's turn. Players
+knocked out of a game with more than two players leave the table (listed with ☠ on the middle strip) so the boards
+still playing get the room; while you play a seat you stay at the bottom, with up to three opponents across the table.
+
+**Game over:** the arrows are cleared and a results table shows each player's place, final life, when and why they
+were knocked out, damage dealt and taken, spells cast, lands played, attackers sent and turns taken (in the API, the
+final state's `stats`).
 
 **New game, same decks** (top bar, or on the game-over plate) starts a rematch with the same decks and players. A
 finished game is closed and its players carry straight on: agents keep their tokens and get the new game's decisions.

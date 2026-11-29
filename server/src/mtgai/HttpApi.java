@@ -87,6 +87,7 @@ public final class HttpApi {
         if (p.length == 2 && p[1].equals("docs")) return rawText(ex, Config.webDir().resolve("AGENT_API.md"), "text/markdown; charset=utf-8");
         if (p.length == 2 && p[1].equals("openapi.json")) return rawText(ex, Config.webDir().resolve("openapi.json"), "application/json");
         if (p.length == 3 && p[1].equals("decks") && p[2].equals("preview") && method.equals("POST")) return previewDeck(body(ex));
+        if (p.length == 2 && p[1].equals("decks") && method.equals("GET")) return DeckLibrary.list();
         if (p.length == 2 && p[1].equals("cardimage")) {
             String name = q.get("name");
             if (name == null || name.isBlank()) throw new ApiError(400, "name required");
@@ -248,9 +249,9 @@ public final class HttpApi {
             JsonObject so = e.getAsJsonObject();
             seatDefs.add(so);
             String url = Json.str(so, "deck_url");
-            if (url == null || url.isBlank()) throw new ApiError(400, "Every seat needs a \"deck_url\" (an Archidekt link, or \"random\").");
+            if (url == null || url.isBlank()) throw new ApiError(400, "Every seat needs a \"deck_url\" (an Archidekt link, a precon id from GET /api/decks, or \"random\").");
             // random decks are generated once the format is known (below)
-            decks.add(DeckImporter.isRandom(url) ? null : deckPool.submit(() -> DeckImporter.fromUrl(url)));
+            decks.add(DeckImporter.isRandom(url) ? null : deckPool.submit(() -> DeckLibrary.isPrecon(url) ? DeckLibrary.load(url) : DeckImporter.fromUrl(url)));
         }
         List<DeckImporter.Result> results = new ArrayList<>();
         for (int i = 0; i < decks.size(); i++) {
@@ -390,7 +391,9 @@ public final class HttpApi {
         if (st == null) throw new ApiError(400, "No moment of that turn could be saved for branching (or it is before the first turn). Pick another turn.");
         GameSession g = gameLike(old, false);
         g.startState = (String) st.get("state");
-        g.origin = "Branch of " + old.id + " at turn " + st.get("turn") + " (" + st.get("active") + "'s turn, " + String.valueOf(st.get("phase")).replace("main1", "first main phase").replace("main2", "second main phase").replace('_', ' ') + ")";
+        g.startRound = Rounds.of(old.game, st.get("turn") instanceof Number tn ? tn.intValue() : 0);
+        g.startFirstSeat = Rounds.firstSeat(old.game);
+        g.origin = "Branch of " + old.id + " at round " + g.startRound + " (" + st.get("active") + "'s turn, " + String.valueOf(st.get("phase")).replace("main1", "first main phase").replace("main2", "second main phase").replace('_', ' ') + ")";
         Map<String, Object> m = created(g, ex);
         m.put("stack_dropped", st.get("stack_busy"));
         return m;

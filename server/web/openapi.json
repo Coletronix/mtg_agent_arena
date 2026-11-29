@@ -177,7 +177,7 @@
            "properties": {
             "deck_url": {
              "type": "string",
-             "description": "An Archidekt deck URL, or \"random\" for a random deck (a commander deck when the game is Commander; \"random:commander\" / \"random:constructed\" force one)."
+             "description": "An Archidekt deck URL, a precon id from GET /api/decks (\"precon:commander/<name>\" or \"precon:constructed/<name>\"), or \"random\" for a random deck (a commander deck when the game is Commander; \"random:commander\" / \"random:constructed\" force one)."
             },
             "controller": {
              "type": "string",
@@ -593,7 +593,9 @@
       "application/json": {
        "schema": {
         "type": "object",
-        "required": ["forge_ai_delay_ms"],
+        "required": [
+         "forge_ai_delay_ms"
+        ],
         "properties": {
          "forge_ai_delay_ms": {
           "type": "integer",
@@ -681,6 +683,16 @@
     "responses": {
      "200": {
       "description": "The new game's lobby and host_key."
+     }
+    }
+   }
+  },
+  "/api/decks": {
+   "get": {
+    "summary": "The decks a seat can be given by id: Archidekt decks played here before, and every precon that comes with Forge (Commander precons and others).",
+    "responses": {
+     "200": {
+      "description": "{\"decks\": [{\"id\": \"precon:commander/Abzan Armor [TDC] [2025]\", \"name\": \"Abzan Armor (TDC, 2025)\", \"group\": \"Commander precons\", \"format\": \"commander\"}, ...]}. Use an id as a seat's deck_url."
      }
     }
    }

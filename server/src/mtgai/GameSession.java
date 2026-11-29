@@ -68,6 +68,8 @@ public final class GameSession {
     public final GameRecord recordFile = new GameRecord(this);
     /** A game branched off another: Forge's game state to start from (the board, turn and step), else null. */
     public volatile String startState;
+    /** A branched game: the round it starts in (as counted in the game it was branched from). */
+    public volatile int startRound, startFirstSeat;
     /** Where this game came from, in words ("Rematch of g1…", "Branch of g1… at turn 12, Main I"), or null. */
     public volatile String origin;
     /** The game this one was made from (a rematch or a branch), or null. */
@@ -187,6 +189,8 @@ public final class GameSession {
             }
             for (Player p : g.getPlayers()) p.updateOpponentsForView();
             game = g;
+            Rounds.track(g);
+            GameStats.track(g);
             recordFile.writeSummary();
             record(-1, "info", "Game started: " + gameType + ", " + seats.size() + " players.");
             g.subscribeToEvents(timeline.new PriorityListener());
@@ -212,6 +216,7 @@ public final class GameSession {
                             g.updateTurnForView();
                             g.updatePhaseForView();
                             g.updatePlayerTurnForView();
+                            Rounds.resume(g, startRound, startFirstSeat);
                             record(-1, "info", "Branched game: play resumes from " + origin.replaceFirst("^Branch of \\S+ at ", "") + ".");
                         });
                     }
@@ -441,7 +446,13 @@ public final class GameSession {
         for (int i = from; i < to; i++) {
             GameLogEntry e = all.get(i);
             if (e.type() == GameLogEntryType.PHASE) continue;
-            out.add(Json.obj("i", i, "type", e.type().name().toLowerCase(), "text", logLine(e)));
+            Map<String, Object> le = Json.obj("i", i, "type", e.type().name().toLowerCase(), "text", logLine(e));
+            if (e.type() == GameLogEntryType.TURN) {
+                // which round (once round the table) the turn belongs to
+                var mt = java.util.regex.Pattern.compile("(\\d+)").matcher(e.message());
+                if (mt.find()) le.put("round", Rounds.of(g, Integer.parseInt(mt.group(1))));
+            }
+            out.add(le);
         }
         if (out.size() > max) out = new ArrayList<>(out.subList(out.size() - max, out.size()));
         return out;

@@ -104,7 +104,8 @@ open: fix the answer and send it again. Accepted answers return `"accepted": tru
 
 ## 4. The state
 
-`state` contains `turn` (counts every player's turn: 1, 2, 3… across players), `phase` (untap, upkeep, draw, main1, beginning_of_combat, declare_attackers,
+`state` contains `turn` (counts every player's turn: 1, 2, 3… across players), `round` (one round is every player
+taking a turn: in a four-player game turns 1–4 are round 1), `phase` (untap, upkeep, draw, main1, beginning_of_combat, declare_attackers,
 declare_blockers, first_strike_damage, combat_damage, end_of_combat, main2, end_step, cleanup), `active_player`,
 `priority_player`, and for every player: `life`, `counters` (poison, energy…), `mana_pool`, `hand_count`,
 `library_count`, `battlefield`, `graveyard`, `exile`, `command_zone`, `commanders`, `commander_damage_taken`. Your own

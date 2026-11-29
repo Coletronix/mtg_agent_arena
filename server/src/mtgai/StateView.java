@@ -223,6 +223,8 @@ public final class StateView {
         GameView gv = game.getView();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("turn", gv.getTurn());
+        // a round is every player taking a turn (Forge's turn number counts each player's turn)
+        m.put("round", Rounds.of(game, gv.getTurn()));
         m.put("phase", phaseName(gv.getPhase()));
         m.put("active_player", Ids.player(gv.getPlayerTurn()));
         var prio = game.getPhaseHandler().getPriorityPlayer();
@@ -244,7 +246,7 @@ public final class StateView {
                 for (Multiset.Entry<CounterType> e : counters.entrySet()) if (e.getCount() > 0) cm.put(e.getElement().getName().toLowerCase(), e.getCount());
                 if (!cm.isEmpty()) pm.put("counters", cm);
             }
-            if (p.getHasLost()) pm.put("has_lost", true);
+            if (p.getHasLost()) { pm.put("has_lost", true); pm.putAll(GameStats.knockout(game, p.getId())); }
             Map<String, Integer> pool = new LinkedHashMap<>();
             for (int i = 0; i < ManaAtom.MANATYPES.length; i++) {
                 int n = p.getMana(ManaAtom.MANATYPES[i]);
@@ -328,6 +330,8 @@ public final class StateView {
         }
         if (gv.isGameOver()) {
             m.put("winner", gv.getWinningPlayerName());
+            // each player's numbers over the game, for the closing table
+            m.put("stats", GameStats.of(game));
         }
         return m;
     }

@@ -53,6 +53,13 @@ export class Arena {
     }
   }
 
+  /** Removes a game and gives its engine's memory back (a closed game's board is no longer shown). */
+  discard(g) {
+    this.games.delete(g.id);
+    // (after the loop has let go of it)
+    setTimeout(() => { try { g.engine?.free(); } catch { /* freed */ } g.engine = null; }, 2000);
+  }
+
   bridgeBase() { return `http://localhost:${BRIDGE_PORT}`; }
   link() { return { connect: this.env.peerId?.() || "(the host is offline)", downloads: (this.env.siteUrl?.() || "") + "/bridge/" }; }
   viewerUrl(g) { return `${this.env.siteUrl?.() || ""}/#game=${g.id}&key=${g.hostKey}${this.peerPart()}`; }
@@ -114,7 +121,7 @@ export class Arena {
       }
       if (p.length === 4 && p[3] === "rematch" && method === "POST") { this.requireHost(req, g); return this.rematch(g); }
       if (p.length === 4 && p[3] === "branch" && method === "POST") { this.requireHost(req, g); return this.branch(g, req.body || {}); }
-      if (p.length === 4 && p[3] === "close" && method === "POST") { this.requireHost(req, g); g.end(); g.live.drop(); this.games.delete(g.id); return { ok: true, closed: g.id }; }
+      if (p.length === 4 && p[3] === "close" && method === "POST") { this.requireHost(req, g); g.end(); g.live.drop(); this.discard(g); return { ok: true, closed: g.id }; }
       if (p.length === 4 && p[3] === "pace" && method === "POST") {
         this.requireHost(req, g);
         const delay = int(req.body, "ai_delay_ms") ?? int(req.body, "forge_ai_delay_ms");
@@ -297,7 +304,7 @@ export class Arena {
     const over = old.isOver();
     const g = await this.gameLike(old, over);
     g.origin = "Rematch of " + old.id;
-    if (over) this.games.delete(old.id);
+    if (over) this.discard(old);
     const m = await this.created(g);
     m.closed = over ? old.id : null;
     m.tokens_carried = over;

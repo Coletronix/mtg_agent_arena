@@ -359,6 +359,7 @@ async function blockers(ctx, seat, prompt, view, ask) {
     const m = cardBrief(ctx, c);
     m.attacking = ctx.ids.any(c.attackTargetId || c.attackingPlayerId);
     if (o.minBlockers > 1) m.min_blockers = o.minBlockers;
+    if (o.maxBlockers != null) m.max_blockers = o.maxBlockers;
     if (o.mustBeBlocked) m.must_be_blocked = true;
     atkMap.set(m.id, o);
     for (const b of o.validBlockerIds) (canBlock.get(b) || canBlock.set(b, []).get(b)).push(m.id);
@@ -389,6 +390,15 @@ async function blockers(ctx, seat, prompt, view, ask) {
       pairs.add(bl + ">" + at);
       if (!o.validBlockerIds.includes(b)) return `${cardName(vi, b)} (${bl}) cannot block ${cardName(vi, o.attackerId)} (${at}).`;
       out?.push({ blockerId: b, attackerId: o.attackerId });
+    }
+    // how many may block each attacker (menace: at least two; some creatures can't be blocked by more than one)
+    const count = new Map();
+    for (const e of a.blocks) { let at = norm(str(e, "attacker")); if (at && /^\d+$/.test(at)) at = "c" + at; count.set(at, (count.get(at) || 0) + 1); }
+    for (const [at, o] of atkMap) {
+      const n = count.get(at) || 0;
+      if (n > 0 && n < (o.minBlockers || 1)) return `${cardName(vi, o.attackerId)} (${at}) can only be blocked by ${o.minBlockers} or more creatures; you gave ${n}.`;
+      if (o.maxBlockers != null && n > o.maxBlockers) return `${cardName(vi, o.attackerId)} (${at}) can't be blocked by more than ${o.maxBlockers} creature(s); you gave ${n}.`;
+      if (o.mustBeBlocked && n === 0 && [...blkMap.values()].some((b) => o.validBlockerIds.includes(b))) return `${cardName(vi, o.attackerId)} (${at}) must be blocked if able.`;
     }
     return null;
   };

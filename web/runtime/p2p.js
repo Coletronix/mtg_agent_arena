@@ -15,7 +15,9 @@ export const newPeerId = () => "mtgarena-" + rid(14);
 
 /** The signalling connection: registers a peer id and relays OFFER/ANSWER/CANDIDATE messages. */
 class Signal {
-  constructor(id, onMessage, onState) { this.id = id; this.onMessage = onMessage; this.onState = onState || (() => {}); this.queue = []; this.closed = false; this.backoff = 1000; this.open(); }
+  /** takenRetries: how often to try again (every 5 s) when the server says the id is taken, e.g. by this host's own
+   *  connection from before a reload, which the server drops after a minute or so. */
+  constructor(id, onMessage, onState, takenRetries = 0) { this.id = id; this.onMessage = onMessage; this.onState = onState || (() => {}); this.queue = []; this.closed = false; this.backoff = 1000; this.takenRetries = takenRetries; this.open(); }
   open() {
     if (this.closed) return;
     const ws = new WebSocket(`${SIGNAL_URL}?key=${SIGNAL_KEY}&id=${encodeURIComponent(this.id)}&token=${rid(10)}&version=1.5.4`);
@@ -23,14 +25,17 @@ class Signal {
     ws.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === "OPEN") { this.ready = true; this.backoff = 1000; this.onState("open"); for (const q of this.queue.splice(0)) ws.send(q); return; }
-      if (m.type === "ID-TAKEN") { this.onState("id-taken"); this.closed = true; ws.close(); return; }
+      if (m.type === "ID-TAKEN") {
+        if (this.takenRetries-- > 0) { this.onState("waiting-for-id"); this.retrying = true; ws.close(); setTimeout(() => { this.retrying = false; this.open(); }, 5000); return; }
+        this.onState("id-taken"); this.closed = true; ws.close(); return;
+      }
       if (m.type === "ERROR") { this.onState("error", m.payload?.msg); return; }
       this.onMessage(m);
     };
     ws.onclose = () => {
       this.ready = false;
       clearInterval(this.hb);
-      if (this.closed) return;
+      if (this.closed || this.retrying) return;
       this.onState("reconnecting");
       setTimeout(() => this.open(), this.backoff);
       this.backoff = Math.min(this.backoff * 2, 30000);
@@ -78,7 +83,7 @@ function receiver(f) {
 export class PeerHost {
   constructor(id, handle, onState) {
     this.id = id; this.handle = handle; this.conns = new Map();
-    this.signal = new Signal(id, (m) => this.onSignal(m), onState);
+    this.signal = new Signal(id, (m) => this.onSignal(m), onState, 30);
   }
 
   onSignal(m) {

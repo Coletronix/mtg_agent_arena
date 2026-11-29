@@ -11,7 +11,11 @@ if (r.status !== 200) { console.log("create failed", r.status, r.body); process.
 const g = r.body;
 console.log("created", g.game_id, g.format, g.seats.map((s) => `${s.name}: ${s.deck.name} (${s.deck.main_count}, missing ${s.deck.missing_cards.length})`).join(" | "), (Date.now() - t0) + "ms");
 const s = arena.games.get(g.game_id);
-while (!s.isOver()) await new Promise((res) => setTimeout(res, 200));
+let tick = 0;
+while (!s.isOver()) {
+  await new Promise((res) => setTimeout(res, 200));
+  if (++tick % 50 === 0) console.log(`  … ${((Date.now() - t0) / 1000).toFixed(0)}s turn ${s.lastPublic?.turn} ${s.lastPublic?.step}: ${s.loopState} (repeats ${s.repeats || 0})`);
+}
 console.log("status", s.status, "winner", s.winner, "error", s.error, "turn", s.lastPublic?.turn, "in", ((Date.now() - t0) / 1000).toFixed(1) + "s");
 const log = s.chronicle?.entries || [];
 console.log("log entries", log.length);

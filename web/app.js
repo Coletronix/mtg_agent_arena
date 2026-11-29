@@ -844,7 +844,7 @@ function cardEl(key, c) {
     els.set(key, d);
   }
   d._card = c;
-  const fs = [c.name, c.real_name, c.face_down, c.hidden, settings.images, c.set].join("|");
+  const fs = [c.name, c.real_name, c.face_down, c.hidden, settings.images, c.set, c.img].join("|");
   if (faceSig.get(key) !== fs) { faceSig.set(key, fs); fillFace(d.firstElementChild, c); }
   setHTML(d.children[1], badgesHTML(c));
   d.classList.toggle("tapped", !!c.tapped);

@@ -22,7 +22,12 @@ function cardById(state, id) {
 }
 
 /** How a spell's text sounds: hurts someone, or helps its caster. */
-function hostileText(t) { return /deals? \d+ damage|destroy|exile target|counter target|-\d+\/-\d+|tap target|return target .* to its owner's hand|sacrifice|fights?/i.test(t || ""); }
+function hostileText(t) {
+  t = t || "";
+  if (/(gets|get) \+\d+\/\+\d+|gains? (flying|hexproof|indestructible|lifelink|trample|haste|vigilance)|untap target|put .* \+1\/\+1 counter|return target .* card from your graveyard/i.test(t)
+      && !/-\d+\/-\d+/.test(t)) return false;
+  return /deals? (\d+|X) damage|destroy|exile target|counter target|-\d+\/-\d+|tap target|return target .* to its owner's hand|sacrifice|fights?|can't attack|can't block|doesn't untap|loses all abilities|gain control|discards?/i.test(t);
+}
 function damageOf(t) { const m = /deals? (\d+) damage/i.exec(t || ""); return m ? +m[1] : 0; }
 
 const mem = new WeakMap();
@@ -165,8 +170,8 @@ function priority(d, state, seat) {
     return { choice: "pass" };
   }
   if (myTurn && main) {
-    const land = usable.find((o) => o.extra.kind === "play_land");
-    if (land && (m?.lands_played_this_turn || 0) === 0) return pick(land);
+    const lands = usable.filter((o) => o.extra.kind === "play_land");
+    if (lands.length && (m?.lands_played_this_turn || 0) === 0) return pick(bestLand(lands, state, card));
     const spells = usable.filter((o) => o.extra.kind === "cast_spell" && !/counter target/i.test(o.extra.effect || ""));
     const useful = spells.filter((o) => {
       const t = o.extra.effect || card(o).text || "";
@@ -187,6 +192,33 @@ function priority(d, state, seat) {
     if (instant && Math.random() < 0.6) return pick(instant);
   }
   return { choice: "pass" };
+}
+
+const BASIC_COLOUR = { Plains: "W", Island: "U", Swamp: "B", Mountain: "R", Forest: "G" };
+/** The colours a land makes, from its basic types and its "Add {X}" text. */
+function landColours(c) {
+  const out = new Set();
+  for (const [b, col] of Object.entries(BASIC_COLOUR)) if (new RegExp("\\b" + b + "\\b").test((c.type || "") + " " + (c.name || ""))) out.add(col);
+  for (const m of String(c.text || "").matchAll(/Add ([^.]*)/g)) for (const x of m[1].matchAll(/\{([WUBRG])\}/g)) out.add(x[1]);
+  if (/any colou?r/i.test(c.text || "")) "WUBRG".split("").forEach((x) => out.add(x));
+  return out;
+}
+
+/** The land that gives the colours the hand still lacks (an untapped one first, when it matters). */
+function bestLand(options, state, card) {
+  const m = me(state);
+  const have = new Set();
+  for (const c of m?.battlefield || []) if (/\bLand\b/.test(c.type || "")) landColours(c).forEach((x) => have.add(x));
+  const need = new Map();
+  for (const c of m?.hand || []) for (const x of String(c.mana_cost || "").matchAll(/\{([WUBRG])\}/g)) need.set(x[1], (need.get(x[1]) || 0) + 1);
+  const score = (o) => {
+    const c = card(o);
+    let v = 0;
+    for (const col of landColours(c)) if (!have.has(col)) v += 3 + (need.get(col) || 0); else v += need.get(col) ? 1 : 0;
+    if (/enters (the battlefield )?tapped/i.test(c.text || "")) v -= 1;
+    return v;
+  };
+  return [...options].sort((a, b) => score(b) - score(a))[0];
 }
 
 function attacks(p, state) {
@@ -228,6 +260,13 @@ function blocks(p, state) {
     let pick = good;
     if (!pick && trade && num(a.power) >= 3) pick = trade;
     if (!pick && taken >= life && can.length) pick = can.sort((x, y) => num(x.power) + num(x.toughness) - num(y.power) - num(y.toughness))[0];
+    const need = a.min_blockers || 1;
+    if (pick && need > 1) {
+      // menace and the like: enough blockers, or none
+      const more = can.filter((b) => b !== pick).slice(0, need - 1);
+      if (more.length < need - 1) pick = null;
+      else for (const b of more) { out.push({ blocker: b.id, attacker: a.id }); free.delete(b.id); }
+    }
     if (pick) {
       out.push({ blocker: pick.id, attacker: a.id });
       free.delete(pick.id);

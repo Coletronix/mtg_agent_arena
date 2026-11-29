@@ -122,6 +122,22 @@ export async function namedCard(name, set) {
   return c;
 }
 
+/** A token's picture by its name (Scryfall's token cards), or null. Cached like the other lookups. */
+export async function tokenImage(name) {
+  const key = "token:" + norm(name);
+  const hit = await store.get("cards", key);
+  if (hit !== undefined) return hit;
+  await pace();
+  let url = null;
+  try {
+    const q = `!"${String(name).replace(/"/g, "")}" type:token`;
+    const r = await fetchImpl(`${API}/cards/search?q=${encodeURIComponent(q)}&include_extras=true&order=released`);
+    if (r.ok) { const j = await r.json(); url = imageOf(j.data?.[0]); }
+  } catch { /* offline */ }
+  await store.put("cards", key, url);
+  return url;
+}
+
 /** The picture of a card: its printing's normal-size image (the face shown for two-faced cards). */
 export function imageOf(card, back = false) {
   if (!card) return null;

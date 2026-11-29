@@ -13,7 +13,7 @@ import { Chronicle } from "./chronicle.js";
 import { Timeline } from "./timeline.js";
 import { GameRecord } from "./record.js";
 import { botAnswer } from "./bot.js";
-import { imageOf } from "./cards.js";
+import { imageOf, tokenImage } from "./cards.js";
 import { deckSummary } from "./decks.js";
 import { LiveStore } from "./persist.js";
 
@@ -297,7 +297,7 @@ export class Session {
     this.stateBuilder = new StateBuilder({
       ids: this.ids,
       seats: order.map((s) => ({ label: s.name + (s.kind === KIND.BOT ? " [built-in AI]" : s.kind === KIND.HUMAN ? " [human]" : ""), deck: s.deck.name, commanders: s.deck.commanders })),
-      images: (name) => this.images.get(name) || null,
+      images: (name, c) => this.imageFor(name, c),
       round: (t) => this.chronicle.roundOf(t),
       knockout: (pid) => this.chronicle.knockoutOf(parseInt(pid.slice(1), 10)),
       stats: () => this.chronicle.statsJson(this.engine.view(null).state.gameView),
@@ -354,7 +354,7 @@ export class Session {
       const sig = pend.p + "|" + pend.prompt.input.type + "|" + boardSig(before);
       this.repeats = sig === this.lastSig ? (this.repeats || 0) + 1 : 0;
       this.lastSig = sig;
-      if (this.repeats >= 40 && seat.kind !== KIND.HUMAN) {
+      if (this.repeats >= 12 && seat.kind !== KIND.HUMAN) {
         const out = this.fallbackOutput(pend.prompt);
         if (out) { this.engine.respond(pend.p, pend.prompt.promptId, out); this.repeats = 0; await this.afterStep(); await tick(); continue; }
       }
@@ -406,6 +406,8 @@ export class Session {
     if (t === "payManaCost") return { type: "payManaCost", output: { type: "cancel" } };
     if (t === "chooseBoardTargets" && prompt.input.cancellable) return { type: "chooseBoardTargets", output: { type: "cancel" } };
     if (t === "chooseAction") return { type: "chooseAction", output: { type: "pass" } };
+    if (t === "chooseBlockers") return { type: "chooseBlockers", output: { type: "declareBlockers", assignments: [] } };
+    if (t === "chooseAttackers") return { type: "chooseAttackers", output: { type: "declareAttackers", assignments: (prompt.input.attackers || []).filter((a) => a.mustAttack).map((a) => ({ attackerId: a.attackerId, targetId: a.validTargetIds[0] })) } };
     return null;
   }
 

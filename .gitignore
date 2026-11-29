@@ -2,3 +2,6 @@ vendor/
 data/
 server/build/
 __pycache__/
+web/vendor/
+node_modules/
+bridge/target/

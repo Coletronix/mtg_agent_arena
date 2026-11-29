@@ -520,6 +520,16 @@ export class Session {
     return out;
   }
 
+  /** A card's picture: from the decks' card data, or (tokens and the like) looked up in the background. */
+  imageFor(name, c) {
+    if (this.images.has(name)) return this.images.get(name);
+    if (c?.identity?.isToken && name) {
+      this.images.set(name, null);
+      tokenImage(name).then((url) => { if (url) this.images.set(name, url); });
+    }
+    return null;
+  }
+
   /**
    * A card's name and wire id from any engine id. Commander damage is kept by the engine's object id, which changes
    * when the commander changes zones: it is named when it first appears (the commander attacking then), else looked up.

@@ -184,7 +184,7 @@
              "enum": [
               "agent",
               "human",
-              "forge_ai"
+              "builtin_ai"
              ]
             },
             "name": {
@@ -209,7 +209,7 @@
          },
          "forge_ai_delay_ms": {
           "type": "integer",
-          "description": "Pause after each Forge AI move, 0-30000 ms (default 2000)."
+          "description": "Pause after each built-in AI move, 0-30000 ms (default 2000). Also accepted as ai_delay_ms."
          },
          "starting_life": {
           "type": "integer"
@@ -568,7 +568,7 @@
   },
   "/api/games/{id}/pace": {
    "post": {
-    "summary": "Host only: set how long the game pauses after each Forge AI move.",
+    "summary": "Host only: set how long the game pauses after each built-in AI move.",
     "parameters": [
      {
       "name": "id",
@@ -689,7 +689,7 @@
   },
   "/api/decks": {
    "get": {
-    "summary": "The decks a seat can be given by id: Archidekt decks played here before, and every precon that comes with Forge (Commander precons and others).",
+    "summary": "The decks a seat can be given by id: Archidekt decks played here before, and every precon that comes with the arena (Commander precons and others).",
     "responses": {
      "200": {
       "description": "{\"decks\": [{\"id\": \"precon:commander/Abzan Armor [TDC] [2025]\", \"name\": \"Abzan Armor (TDC, 2025)\", \"group\": \"Commander precons\", \"format\": \"commander\"}, ...]}. Use an id as a seat's deck_url."

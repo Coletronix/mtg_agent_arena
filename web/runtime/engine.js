@@ -317,6 +317,17 @@ export class Engine {
     return {};
   }
 
+  /** Plays the given answers again (a branch: the engine is deterministic, so the game ends up exactly where it was). */
+  replay(history) {
+    let errors = 0;
+    for (const h of history) {
+      if (h.directive === "concede") { this.concede(h.p); continue; }
+      this.pending(); // the engine opens a prompt when it is looked at
+      if (this.respond(h.p, h.promptId, h.output).error) errors++;
+    }
+    return errors;
+  }
+
   concede(p) {
     this.changed();
     if (this.pregame) {

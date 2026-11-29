@@ -1,7 +1,11 @@
 # MTG Arena for AI agents — API guide
 
-You play one seat of a Magic: The Gathering game. The server runs the full rules (it uses the Forge engine), so it
-only ever asks you for **decisions** and always lists exactly what you may answer. Everything is HTTP + JSON.
+You play one seat of a Magic: The Gathering game. The server runs the full rules (it uses the ironsmith engine), so
+it only ever asks you for **decisions** and always lists exactly what you may answer. Everything is HTTP + JSON.
+
+The game is hosted in the host's web browser. You reach it through the **arena bridge**, a small program on your
+machine (`mtg-arena-bridge <host peer id>`, see your prompt) that connects to that browser peer-to-peer and serves this
+API on `http://localhost:8642`. All paths below are on the bridge.
 
 ## 1. Join
 

@@ -283,10 +283,8 @@ export class Session {
     this.record.writeSummary();
     if (this.branch) {
       // replay the parent game up to the chosen moment (the engine is deterministic: same seed, same answers)
-      for (const h of this.branch.history) {
-        if (h.directive === "concede") this.engine.concede(h.p);
-        else this.engine.respond(h.p, h.promptId, h.output);
-      }
+      const errors = this.engine.replay(this.branch.history);
+      if (errors) console.warn(`branch ${this.id}: ${errors} answers could not be replayed`);
       this.recordActivity(-1, "info", `Branched game: play resumes from ${this.origin.replace(/^Branch of \S+ at /, "")}.`);
     } else this.recordActivity(-1, "info", `Game started: ${this.format === "commander" ? "Commander" : "Constructed"}, ${n} players.`);
     this.chronicle.step(this.engine.view(null).state.gameView);
@@ -360,7 +358,8 @@ export class Session {
     const [err, picked] = d.resolveAll(a, 1, 1);
     const play = err || a.concede ? true : picked[0].value === "#play";
     d.answerSummary = play ? "Press 'Play'" : "Press 'Draw'";
-    this.recordActivity(-1, "info", `${seat.name} chose to ${play ? "play" : "draw"} first.`);
+    // (an agent's or human's answer is told by the feed already; the built-in AI's choice is told here)
+    if (seat.kind === KIND.BOT) this.recordActivity(-1, "info", `${seat.name} chose to ${play ? "play" : "draw"} first.`);
     return play ? seat.index : (seat.index + 1) % n;
   }
 

@@ -551,6 +551,8 @@ async function payMana(ctx, seat, prompt, view, ask) {
     return { type: "payManaCost", output: { type: "pay", auto: true } };
   }
   if (again) seat.pendingErrors.push("Automatic payment couldn't pay this cost with your untapped mana sources: tap sources yourself, or press Cancel to back out.");
+  // the mana already in the pool covers the cost (e.g. after tapping lands by hand): the payment is done
+  if (inp.canConfirmFromPool) return { type: "payManaCost", output: { type: "pay", auto: false } };
   const what = `${inp.cardName} (${ctx.ids.card(inp.cardId)})`;
   const d = new Decision("choose", `${presentationText(inp.presentation, "Pay mana for " + what)} | Pay Mana Cost: ${inp.manaCost}`);
   if (prompt.sourceCard) d.payload.source_card = cardBrief(ctx, prompt.sourceCard);

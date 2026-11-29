@@ -3,7 +3,9 @@
 
 Useful for testing the server end to end and as a reference client:
 
-    python3 agents/random_agent.py --server http://localhost:8080 --game <game_id> [--seat 1] [--name bot]
+    python3 agents/random_agent.py --server http://localhost:8642 --game <game_id> [--seat 1] [--name bot]
+
+(the server is an arena bridge connected to the host's browser, or the Node test host: node tests/http_host.mjs)
 
 Only the Python standard library is used.
 """
@@ -165,7 +167,7 @@ def fallback(decision):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--server", default="http://localhost:8080")
+    ap.add_argument("--server", default="http://localhost:8642")
     ap.add_argument("--game", required=True)
     ap.add_argument("--seat", type=int)
     ap.add_argument("--name", default="random-bot")

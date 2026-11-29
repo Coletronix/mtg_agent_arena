@@ -505,7 +505,7 @@ async function payMana(ctx, seat, prompt, view, ask) {
   const me = "player-" + seat.engineIndex;
   // pay automatically, once per cost: if the same cost comes back, automatic payment couldn't pay it and the player
   // chooses (tap sources by hand, or back out)
-  const payKey = `${inp.cardId}|${inp.manaCost}|${(inp.actions || []).length}`;
+  const payKey = String(inp.cardId); // the same spell or ability being paid for (its cost may shrink as sources tap)
   const again = seat.lastAutoPay === payKey;
   seat.lastAutoPay = null;
   if (seat.autoPayMana && !seat.manualPayOnce && !again) {

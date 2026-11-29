@@ -372,6 +372,7 @@ function renderTopbar(lobby) {
   $("#btn-rematch").classList.toggle("hidden", !S.key || lobby.status === "lobby");
   $("#btn-rematch").classList.toggle("primary", lobby.status === "finished" || lobby.status === "error");
   $("#btn-close").classList.toggle("hidden", !S.key);
+  $("#dl-record").classList.toggle("hidden", !S.key);
   // only the host sets the pace, and only where the built-in AI plays
   const fs = $("#forge-speed");
   $("#forge-ctl").classList.toggle("hidden", !S.key || lobby.status === "finished" || lobby.status === "error" || lobby.forge_ai_delay_ms == null || !lobby.seats.some((s) => s.controller === "builtin_ai"));
@@ -2738,11 +2739,8 @@ async function spawnGame(kind) {
     const m = timelineUI.branchTarget();
     if (!m) return;
     const words = `Start a new game from round ${m.round || m.turn}${m.active ? " (" + m.active + "'s turn" : ""}, ${PHASES.find((p) => p[0] === m.phase)?.[1] || m.phase}${m.active ? ")" : ""}?\n\n` +
-      "The board is copied as it was: every card in every zone (libraries in order), life, counters, mana and whose turn it is. " +
-      (m.stack_busy ? "Spells and abilities on the stack at that moment are NOT carried over. " : "") +
-      (/damage/.test(m.phase) ? "A combat can't be copied once damage is being dealt: the branch starts at the end of combat. "
-        : S.seats.length > 2 && /declare_/.test(m.phase) ? "With more than two players, a combat in progress can't be copied: the branch starts at the beginning of combat, and attackers are declared again. " : "") +
-      "Effects that last until end of turn and this turn's history (spells cast, damage dealt) start fresh.\n\nThis game is left as it is.";
+      "The game is played again up to that moment, so everything is exactly as it was: every card in every zone (libraries in order), " +
+      "life, counters, mana, spells and abilities on the stack, combat, effects that last until end of turn, and whose turn it is.\n\nThis game is left as it is.";
     if (!confirm(words)) return;
     body = { at: m.i };
   }
@@ -2846,6 +2844,18 @@ function initControls() {
   vb.onclick = (e) => { e.stopPropagation(); vp.classList.toggle("hidden"); vb.setAttribute("aria-expanded", String(!vp.classList.contains("hidden"))); };
   document.addEventListener("mousedown", (e) => { if (!vp.contains(e.target) && e.target !== vb) { vp.classList.add("hidden"); vb.setAttribute("aria-expanded", "false"); } });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") vp.classList.add("hidden"); });
+  $("#dl-record").onclick = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api("GET", `/api/games/${S.game}/record?key=${encodeURIComponent(S.key || "")}`);
+      const out = { ...r.summary, events: String(r.events || "").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return l; } }), final_state: r.final_state };
+      const a = el("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
+      a.download = `${S.game}-history.json`;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (err) { alert("Could not get the history: " + err.message); }
+  };
   $("#btn-help").onclick = () => $("#help").classList.remove("hidden");
   $("#help-close").onclick = () => $("#help").classList.add("hidden");
   $("#help").onclick = (e) => { if (e.target.id === "help") $("#help").classList.add("hidden"); };

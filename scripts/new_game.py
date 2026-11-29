@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Create a game from the command line.
-   scripts/new_game.py [--server URL] SEAT [SEAT ...]   where SEAT is  agent:<deck_url>[:name] | forge_ai:<deck_url> | human:<deck_url>
-   Prints the game id, host key, viewer URL and the universal agent prompt."""
+   scripts/new_game.py [--server URL] SEAT [SEAT ...]   where SEAT is  agent:<deck_url>[|name] | builtin_ai:<deck_url> | human:<deck_url>
+   The server is an arena bridge connected to a host's browser (mtg-arena-bridge, default http://localhost:8642), or
+   the Node test host (node tests/http_host.mjs). Prints the game id, host key, viewer URL and the universal agent prompt."""
 import argparse, json, sys, urllib.request
 ap = argparse.ArgumentParser()
-ap.add_argument("--server", default="http://localhost:8080")
+ap.add_argument("--server", default="http://localhost:8642")
 ap.add_argument("--timeout", type=int, default=0)
 ap.add_argument("--json", action="store_true", help="print the raw response")
 ap.add_argument("seats", nargs="+")
@@ -26,4 +27,4 @@ except urllib.error.HTTPError as e:
 if a.json:
     print(json.dumps(g)); sys.exit(0)
 print(g["game_id"], g["host_key"])
-print(a.server + "/#game=" + g["game_id"] + "&key=" + g["host_key"])
+print(g.get("viewer_url") or a.server + "/#game=" + g["game_id"] + "&key=" + g["host_key"])

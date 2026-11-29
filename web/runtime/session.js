@@ -293,6 +293,7 @@ export class Session {
     let lastTurn = -1;
     while (!this.ended) {
       for (const s of this.seats) if (s.concedeRequested && !s.conceded) this.doConcede(s);
+      this.loopState = "engine: who decides";
       const pend = this.engine.pending();
       if (!pend) {
         if (!this.engine.view(null).state.gameView.gameOver) this.error = this.error || "The rules engine stopped without asking anyone anything.";
@@ -311,7 +312,19 @@ export class Session {
         const out = this.fallbackOutput(pend.prompt);
         if (out) { this.engine.respond(pend.p, pend.prompt.promptId, out); this.repeats = 0; await this.afterStep(); await tick(); continue; }
       }
+      // a payment that keeps coming back for the same seat (each try taps a little and leaves the rest) is ended
+      const type = pend.prompt.input.type;
+      if (type !== "payManaCost") seat.lastAutoPay = null;
+      this.payRun = type === "payManaCost" && this.lastPaySeat === seat ? (this.payRun || 0) + 1 : 0;
+      this.lastPaySeat = type === "payManaCost" ? seat : null;
+      if (this.payRun >= 25 && seat.kind !== KIND.HUMAN) {
+        this.engine.respond(pend.p, pend.prompt.promptId, { type: "payManaCost", output: { type: "cancel" } });
+        seat.pendingErrors.push("That cost couldn't be paid, so the spell or ability was taken back.");
+        this.payRun = 0; await this.afterStep(); await tick(); continue;
+      }
+      this.loopState = `asking seat ${seat.index}: ${pend.prompt.input.type}`;
       const output = await handler(ctx, seat, pend.prompt, pend.view, (d) => this.askSeat(seat, d, pend));
+      this.loopState = `engine: answer to ${pend.prompt.input.type}`;
       if (this.ended) break;
       if (output == null) { this.doConcede(seat); await this.afterStep(); continue; }
       const r = this.engine.respond(pend.p, pend.prompt.promptId, output);
@@ -390,6 +403,7 @@ export class Session {
 
   /** The built-in AI's pause after a visible move, so people can follow it (the host can change the length). */
   async pace() {
+    this.loopState = "pausing after the built-in AI's move";
     const start = Date.now();
     while (!this.ended && !this.isOver() && Date.now() - start < this.aiDelayMs) await sleep(Math.min(50, this.aiDelayMs));
   }

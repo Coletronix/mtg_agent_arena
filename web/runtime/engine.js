@@ -163,8 +163,9 @@ export class Engine {
     const decks = cfg.decks.map((d, i) => ({ name: d.name || "deck " + i, cards: d.main, commanders: d.commanders?.length ? d.commanders : undefined }));
     const conf = {
       playerNames: cfg.names, startingLife: cfg.life, seed: cfg.seed, gameId: cfg.gameId || "g",
-      // bots are offered only what is proven payable (a person may try anything and back out)
-      humanPlayers: cfg.names.map((_, i) => !(cfg.bots || []).includes(i)), decks,
+      // every seat is offered only what the engine proved payable: "only affordable, legal actions are listed"
+      // (AGENT_API.md), for agents, people and the built-in AI alike, as the old server did
+      humanPlayers: cfg.names.map(() => false), decks,
       format: cfg.commander ? "commander" : "normal",
       commanderNames: cfg.decks.map((d) => (d.commanders?.length ? d.commanders[0].name : null)),
     };
@@ -250,7 +251,7 @@ export class Engine {
     for (let k = 0; k < this.players; k++) order.push((pg.first + k) % this.players);
     try { this.g.setPuzzleTurnOrder(order); } catch { /* seat 0 starts */ }
     this.g.finishPuzzleSetup();
-    this.g.manabrewAttach(cfg.gameId || "g", new Uint8Array(cfg.names.map((_, i) => i)), false);
+    this.g.manabrewAttach(cfg.gameId || "g", new Uint8Array([]), false); // (no seat gets unproven offers)
     this.pregame = null;
   }
 

@@ -8,3 +8,4 @@ bridge/target/
 tests/scratch/
 tests/.cache/
 web/config.json
+web/bridge/mtg-arena-bridge-*

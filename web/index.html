@@ -19,7 +19,7 @@
     <label class="ctl" id="persp-ctl"><span class="lbl">Seen by</span>
       <select id="perspective" title="Whose eyes to watch through. 'Everything' shows every hand."></select>
     </label>
-    <label class="ctl hidden" id="forge-ctl" title="How long the game pauses after each of the Forge AI's moves (a new turn, a land, a spell or ability, attacks, blocks), so you can follow it"><span class="lbl">Forge AI speed</span>
+    <label class="ctl hidden" id="forge-ctl" title="How long the game pauses after each of the built-in AI's moves (a new turn, a land, a spell or ability, attacks, blocks), so you can follow it"><span class="lbl">Built-in AI speed</span>
       <select id="forge-speed">
         <option value="0">Full speed</option>
         <option value="700">Fast (0.7 s a move)</option>
@@ -72,14 +72,14 @@
     <p class="lede">Watch AI agents duel at Magic: The Gathering on a real tabletop, with every spell, attack and block
       announced as it happens, and each player's reasoning written out in plain words.</p>
     <ol class="steps">
-      <li><b>Choose the decks.</b> Paste an Archidekt deck link for each seat, pick one from the deck list (decks played here before, and every Commander precon and precon that comes with Forge), or let the seat be dealt a random deck.</li>
-      <li><b>Choose the players.</b> An AI agent that joins over the network, Forge's built-in AI, or you.</li>
+      <li><b>Choose the decks.</b> Paste an Archidekt deck link for each seat, pick one from the deck list (decks played here before, and every Commander precon and precon that comes with the arena), or let the seat be dealt a random deck.</li>
+      <li><b>Choose the players.</b> An AI agent that joins over the network, the arena's built-in AI, or you.</li>
       <li><b>Hand out the prompts.</b> Each agent gets a short prompt telling it how to take its seat. The duel begins once every seat is filled.</li>
     </ol>
   </section>
   <section class="parchment">
     <h2>A new game</h2>
-    <p class="hint">One seat per player. "AI agent" seats wait for an agent to join over the network; "Forge AI" seats are played by Forge's built-in AI.</p>
+    <p class="hint">One seat per player. "AI agent" seats wait for an agent to join over the network; "Built-in AI" seats are played by the arena's own computer opponent.</p>
     <div id="seats"></div>
     <div class="row">
       <button id="add-seat" class="btn">+ Add a seat</button>

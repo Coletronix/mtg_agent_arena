@@ -56,7 +56,7 @@ async function collection(identifiers) {
 export async function lookupCards(entries) {
   const out = new Map();
   const want = [];
-  const cachedPrint = await store.getMany("cards", entries.map((e) => (e.set && e.number ? printKey(e.set, e.number) : "-")));
+  const cachedPrint = await store.getMany("cards", entries.map((e) => (e.set && e.number ? printKey(e.set, e.number) : e.set ? `set:${norm(e.set)}:${norm(e.name)}` : "-")));
   const cachedName = await store.getMany("cards", entries.map((e) => "name:" + norm(e.name)));
   entries.forEach((e, i) => {
     const hit = cachedPrint[i] || cachedName[i] || null;
@@ -85,6 +85,7 @@ export async function lookupCards(entries) {
           await store.put("cards", "name:" + norm(e.name), s);
           await store.put("cards", "name:" + norm(c.name), s);
           if (e.set && e.number) await store.put("cards", printKey(e.set, e.number), s);
+          else if (e.set) await store.put("cards", `set:${norm(e.set)}:${norm(e.name)}`, s);
         } else misses.push(i);
       }
     }
@@ -95,6 +96,11 @@ export async function lookupCards(entries) {
   if (withPrint.length) {
     const miss = await ask(withPrint, (i) => ({ set: norm(entries[i].set), collector_number: String(entries[i].number) }));
     left = left.filter((i) => !withPrint.includes(i)).concat(miss);
+  }
+  const withSet = left.filter((i) => entries[i].set && !entries[i].number);
+  if (withSet.length) {
+    const miss = await ask(withSet, (i) => ({ name: front(entries[i].name), set: norm(entries[i].set) }));
+    left = left.filter((i) => !withSet.includes(i)).concat(miss);
   }
   if (left.length) left = await ask(left, (i) => ({ name: entries[i].name }));
   if (left.length) left = await ask(left, (i) => ({ name: front(entries[i].name) }));

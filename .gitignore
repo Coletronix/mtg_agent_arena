@@ -5,3 +5,6 @@ __pycache__/
 web/vendor/
 node_modules/
 bridge/target/
+tests/scratch/
+tests/.cache/
+web/config.json

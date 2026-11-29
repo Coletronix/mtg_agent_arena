@@ -3,7 +3,7 @@
 browser app serves from web/data/precons/. Run: tools/convert_forge_precons.py <forge res/quest dir>.
 
 Output: web/data/precons/index.json (id, name, format, group) and one JSON per deck:
-{"name", "commanders": [{"name","set","number","count"}], "main": [...], "sideboard": [...]}"""
+{"name", "commanders": [{"name","set","count"}], "main": [...], "sideboard": [...]}"""
 import json, os, re, sys
 
 src = sys.argv[1] if len(sys.argv) > 1 else "vendor/forge/res/quest"
@@ -32,11 +32,11 @@ def parse(path):
         if not m or cur is None:
             continue
         parts = m.group(2).split("|")
-        card = {"name": parts[0].strip(), "count": int(m.group(1))}
+        # a trailing "+" marks a foil in Forge deck files
+        card = {"name": parts[0].strip().rstrip("+").strip(), "count": int(m.group(1))}
         if len(parts) > 1 and parts[1].strip():
             card["set"] = parts[1].strip()
-        if len(parts) > 2 and parts[2].strip():
-            card["number"] = parts[2].strip()
+        # (a third field is Forge's art variant, not a collector number)
         sections.setdefault(cur, []).append(card)
     return meta, sections
 

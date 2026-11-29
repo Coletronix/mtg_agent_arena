@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
-# Start the mtgai server. Usage: scripts/run.sh [--port 8080] [--host 0.0.0.0]
+# Serve the arena's web pages. Everything else (the rules engine, the games, the AI) runs in the browser.
+# Usage: scripts/run.sh [--port 3000] [--host 127.0.0.1] [--public-url URL]
+#   Archidekt only lets pages at exactly http://localhost:3000 load its decks, so keep the default port for that.
+#   --public-url: the address other people open for invite and player links (e.g. your LAN address or the place
+#   you publish web/ to). Without it, links use the address the host's browser shows.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JAVA_HOME="${JAVA_HOME:-$ROOT/vendor/jdk}"
-FORGE_DIR="$ROOT/vendor/forge"
-FORGE_JAR="$(ls "$FORGE_DIR"/forge-gui-desktop-*-jar-with-dependencies.jar | head -1)"
-[ -d "$ROOT/server/build/classes" ] || "$ROOT/scripts/build.sh"
-cd "$FORGE_DIR"
-exec "$JAVA_HOME/bin/java" -Xmx4g -Djava.awt.headless=true -Dio.netty.tryReflectionSetAccessible=true \
-  -Dfile.encoding=UTF-8 -Dmtgai.root="$ROOT" -Dmtgai.forge="$FORGE_DIR" \
-  --add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED \
-  -cp "$ROOT/server/build/classes:$FORGE_JAR" mtgai.Main "$@"
+PORT=3000 HOST=127.0.0.1 PUBLIC=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) PORT="$2"; shift 2 ;;
+    --host) HOST="$2"; shift 2 ;;
+    --public-url) PUBLIC="${2%/}"; shift 2 ;;
+    *) echo "Unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+[ -f "$ROOT/web/vendor/ironsmith/engine_bg.wasm" ] || "$ROOT/scripts/setup.sh"
+if [ -n "$PUBLIC" ]; then printf '{"public_url": "%s"}\n' "$PUBLIC" > "$ROOT/web/config.json"; else rm -f "$ROOT/web/config.json"; fi
+echo "MTG Agent Arena: open http://localhost:$PORT/ in a browser (Ctrl+C to stop)."
+exec python3 -m http.server "$PORT" --bind "$HOST" --directory "$ROOT/web"

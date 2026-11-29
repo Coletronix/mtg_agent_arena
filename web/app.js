@@ -41,7 +41,7 @@ function parseHash() {
 // ================================================================ lobby
 
 /**
- * The deck list: Archidekt decks played here before and every precon that comes with Forge, picked by typing part of
+ * The deck list: Archidekt decks played here before and every precon that comes with the arena, picked by typing part of
  * a name (the browser's own suggestions). Labels map back to the ids the server takes as a seat's deck_url.
  */
 const deckLib = { byLabel: new Map(), byId: new Map(), loaded: false };
@@ -64,7 +64,8 @@ function seatDeck(r) {
     const t = r.querySelector(".s-pick").value.trim();
     return deckLib.byLabel.get(t) || (/archidekt\.com|^precon:/i.test(t) ? t : null);
   }
-  return r.querySelector(".s-url").value.trim();
+  const u = r.querySelector(".s-url");
+  return u.dataset.list ? "list:" + u.dataset.list : u.value.trim();
 }
 
 function seatRow(i, url, ctl, name) {
@@ -73,10 +74,10 @@ function seatRow(i, url, ctl, name) {
   const listed = /^precon:/i.test(url || "");
   r.innerHTML = `<span>Seat ${i}</span>
     <span class="s-deck"><select class="s-src" title="Where this seat's deck comes from"><option value="url">Archidekt link</option><option value="list">From the deck list</option><option value="random">Random deck</option></select>
-    <input type="text" class="s-url" placeholder="https://archidekt.com/decks/..." value="${esc(rnd || listed ? "" : url)}">
-    <input type="text" class="s-pick" list="decklib" placeholder="Type to search: decks played here, Commander precons, precons…" title="Decks played here before, and every preconstructed deck that comes with Forge (Commander precons and others). Type part of a name, a set code or a year.">
+    <input type="text" class="s-url" placeholder="https://archidekt.com/decks/... (or paste a deck list)" title="An Archidekt deck link, or a whole deck list pasted here (one card per line, like &quot;4 Lightning Bolt&quot;)" value="${esc(rnd || listed ? "" : url)}">
+    <input type="text" class="s-pick" list="decklib" placeholder="Type to search: decks played here, Commander precons, precons…" title="Decks played here before, and every preconstructed deck that comes with the arena (Commander precons and others). Type part of a name, a set code or a year.">
     <span class="s-rnd dim">Dealt when the game is created: a random 1–3 colour deck, or a random commander deck in a Commander game.</span></span>
-    <select class="s-ctl"><option value="agent">AI agent</option><option value="human">Human (you, in the browser)</option><option value="forge_ai">Forge AI</option></select>
+    <select class="s-ctl"><option value="agent">AI agent</option><option value="human">Human (you, in the browser)</option><option value="builtin_ai">Built-in AI</option></select>
     <input type="text" class="s-name" placeholder="name (optional)" title="Leave empty to let an agent (or the human taking the seat) choose" value="${esc(name || "")}">
     <button class="del" title="remove">×</button>`;
   r.querySelector(".s-ctl").value = ctl || "agent";
@@ -89,6 +90,17 @@ function seatRow(i, url, ctl, name) {
   const pick = r.querySelector(".s-pick");
   pick.oninput = () => pick.classList.toggle("bad", deckLib.loaded && !!pick.value.trim() && !seatDeckOk(pick.value.trim()));
   r.querySelector(".del").onclick = () => { r.remove(); renumber(); };
+  // a deck list pasted into the link field (Archidekt's export, MTGO/Arena text…) is kept whole, lines and all
+  const urlIn = r.querySelector(".s-url");
+  urlIn.addEventListener("paste", (e) => {
+    const t = e.clipboardData?.getData("text") || "";
+    if (!/\n/.test(t.trim())) return;
+    e.preventDefault();
+    urlIn.dataset.list = t;
+    const n = (t.match(/^\s*\d+/gm) || []).reduce((a, x) => a + parseInt(x, 10), 0);
+    urlIn.value = `Pasted deck list (${n} cards)`;
+  });
+  urlIn.addEventListener("input", () => { delete urlIn.dataset.list; });
   return r;
 }
 const seatDeckOk = (t) => deckLib.byLabel.has(t) || /archidekt\.com|^precon:/i.test(t);
@@ -110,7 +122,7 @@ function initLobby() {
       decision_timeout_s: parseInt($("#timeout").value || "0", 10),
       agents_choose_names: $("#agent-names").checked,
     };
-    // the Forge AI speed last picked in a game carries over to new ones
+    // the built-in AI speed last picked in a game carries over to new ones
     const delay = store("mtgai-forge-delay", null);
     if (delay != null) body.forge_ai_delay_ms = delay;
     const life = parseInt($("#life").value, 10);
@@ -121,7 +133,7 @@ function initLobby() {
       const g = await api("POST", "/api/games", body);
       saveKey(g.game_id, g.host_key);
       const missing = g.seats.flatMap((s) => s.deck.missing_cards.map((c) => `seat ${s.seat}: ${c}`));
-      msg.textContent = missing.length ? "Created. Cards Forge doesn't know (left out): " + missing.join(", ") : "Created.";
+      msg.textContent = missing.length ? "Created. Cards the rules engine doesn't know (left out): " + missing.join(", ") : "Created.";
       location.hash = `game=${g.game_id}&key=${g.host_key}`;
       loadDeckList(); // (decks fetched from Archidekt now count as played here)
     } catch (e) {
@@ -139,7 +151,7 @@ async function refreshGames() {
       t.innerHTML = "<tr><th>Game</th><th>Status</th><th>Players</th><th></th></tr>";
       for (const g of j.games) {
         const tr = el("tr");
-        const seats = g.seats.map((s) => `${esc(s.name)} <span class="pseat">(${esc(s.deck)}${s.controller === "forge_ai" ? ", Forge AI" : s.joined ? "" : ", seat open"})</span>`).join("<br>");
+        const seats = g.seats.map((s) => `${esc(s.name)} <span class="pseat">(${esc(s.deck)}${s.controller === "builtin_ai" ? ", Built-in AI" : s.joined ? "" : ", seat open"})</span>`).join("<br>");
         const st = g.status + (g.winner ? ` — ${esc(g.winner)} won` : "");
         tr.innerHTML = `<td>${g.game_id}<div class="pseat">${g.format}</div></td><td>${st}</td><td>${seats}</td><td><div class="gacts"></div></td>`;
         const acts = tr.querySelector(".gacts");
@@ -302,7 +314,7 @@ const seatName = (i) => (i < 0 ? "The game" : (S.seats[i]?.name || "Seat " + i))
 const seatColor = (i) => `var(--s${((i % 6) + 6) % 6})`;
 const pidColor = (pid) => { const s = seatByPid(pid); return s ? seatColor(s.seat) : "var(--gilt)"; };
 const playerName = (pid) => S.shown?.players.find((p) => p.id === pid)?.name || seatByPid(pid)?.name || pid;
-const kindLabel = (k) => (k === "forge_ai" ? "Forge AI" : k === "human" ? "Human" : "AI agent");
+const kindLabel = (k) => (k === "builtin_ai" ? "Built-in AI" : k === "human" ? "Human" : "AI agent");
 
 function onLive(j) {
   const lobby = j.lobby;
@@ -360,9 +372,9 @@ function renderTopbar(lobby) {
   $("#btn-rematch").classList.toggle("hidden", !S.key || lobby.status === "lobby");
   $("#btn-rematch").classList.toggle("primary", lobby.status === "finished" || lobby.status === "error");
   $("#btn-close").classList.toggle("hidden", !S.key);
-  // only the host sets the pace, and only where the Forge AI plays
+  // only the host sets the pace, and only where the built-in AI plays
   const fs = $("#forge-speed");
-  $("#forge-ctl").classList.toggle("hidden", !S.key || lobby.status === "finished" || lobby.status === "error" || lobby.forge_ai_delay_ms == null || !lobby.seats.some((s) => s.controller === "forge_ai"));
+  $("#forge-ctl").classList.toggle("hidden", !S.key || lobby.status === "finished" || lobby.status === "error" || lobby.forge_ai_delay_ms == null || !lobby.seats.some((s) => s.controller === "builtin_ai"));
   if (document.activeElement !== fs && !S.settingPace) showForgeSpeed(lobby.forge_ai_delay_ms);
   const mySeat = playingSeat(S.game);
   // the seat this browser plays can concede while the game runs (and that player is still in it)
@@ -414,11 +426,11 @@ function renderJoin(lobby) {
   box.dataset.sig = sig;
   box.replaceChildren(...lobby.seats.map((s) => {
     const c = el("div", "prompt-card");
-    if (s.controller === "forge_ai") { c.innerHTML = `<b>Seat ${s.seat}</b> — ${esc(s.deck.name)} — played by Forge AI`; return c; }
+    if (s.controller === "builtin_ai") { c.innerHTML = `<b>Seat ${s.seat}</b> — ${esc(s.deck.name)} — played by the built-in AI`; return c; }
     if (s.controller === "human") {
       c.innerHTML = `<b>Seat ${s.seat}</b> — ${esc(s.deck.name)} — human player ${s.joined ? `<span class="joined">✓ ${esc(s.name)}${myToken(S.game, s.seat) ? " (this browser)" : ""}</span>` : "<i>open</i>"}`;
       if (s.joined && myToken(S.game, s.seat)) {
-        const link = `${location.origin}/#game=${S.game}&p=${s.seat}&t=${myToken(S.game, s.seat)}`;
+        const link = window.arena ? window.arena.link(`game=${S.game}&p=${s.seat}&t=${myToken(S.game, s.seat)}`, S.game) : `${location.origin}/#game=${S.game}&p=${s.seat}&t=${myToken(S.game, s.seat)}`;
         const b = el("button", "btn small takeseat", "Copy player link (to play this seat from another browser)");
         b.onclick = () => copyText(link, b);
         c.append(el("div"), b);
@@ -512,11 +524,11 @@ const DECISION_WORDS = {
 
 /**
  * Seats whose own answers (with their reasoning) reach this viewer. Their moves are narrated from those answers;
- * everyone else's (Forge AI, or other seats when watching through one player's eyes) from the game log.
+ * everyone else's (the built-in AI, or other seats when watching through one player's eyes) from the game log.
  */
 function answeredSeats() {
   const out = new Set();
-  for (const s of S.seats) if (s.controller !== "forge_ai" && (S.p === "all" || String(s.seat) === String(S.p))) out.add(s.seat);
+  for (const s of S.seats) if (s.controller !== "builtin_ai" && (S.p === "all" || String(s.seat) === String(S.p))) out.add(s.seat);
   return out;
 }
 
@@ -676,7 +688,7 @@ function narrateLog(e, covered) {
   if (e.type === "damage" || e.type === "zone_change" || e.type === "life" || e.type === "game_outcome") {
     // results of a resolving spell or ability sit under it
     const nest = chain.resolving && e.type !== "game_outcome" ? 1 : 0;
-    // Forge's closing summary counts turns its own way; the closing table gives the rounds
+    // a closing summary that counts turns its own way is left out; the closing table gives the rounds
     if (e.type === "game_outcome" && /^(Turn \d+|Match Duration\b.*)$/i.test(t.trim())) return null;
     if (/^Send countered spell/.test(t)) return { seat: -1, html: "A spell was countered.", minor: true, event: true, time: Date.now(), chain: nest };
     return { seat: actor ? actor.seat : -1, html: rich(t), minor: true, event: true, time: Date.now(), chain: nest };
@@ -746,8 +758,10 @@ const faceSig = new Map();
 const seatEls = new Map();
 
 function imgUrl(c) {
+  // the host sends each card's picture (Scryfall); anything else is looked up on Scryfall by name
+  if (c.img) return c.img;
   const name = c.real_name || c.name;
-  return `/api/cardimage?name=${encodeURIComponent(name)}${c.set ? "&set=" + encodeURIComponent(c.set) : ""}${c.token ? "&token=1" : ""}`;
+  return `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(name)}&format=image&version=normal${c.set ? "&set=" + encodeURIComponent(c.set) : ""}`;
 }
 
 function colorClass(c) {
@@ -1710,7 +1724,7 @@ const announcer = {
   clear() { this.q = []; this.busy = false; $("#banner").classList.add("hidden"); $("#feed").replaceChildren(); clearTimeout(this.t); updateGameOver(); },
   push(ev) {
     if (settings.pace === "off") { if (ev.reasoning && ev.seat >= 0) say(S.seats[ev.seat]?.player_id, ev.reasoning, seatName(ev.seat)); return; }
-    // falling behind: first drop minor notes, then old turn banners; real moves (Forge AI's included, which carry no
+    // falling behind: first drop minor notes, then old turn banners; real moves (the built-in AI's included, which carry no
     // reasoning) are kept and simply shown faster
     if (this.q.length > 6) this.q = this.q.filter((x) => !x.minor);
     if (this.q.length > 8) { const lastTurn = this.q.map((x) => !!x.turn).lastIndexOf(true); this.q = this.q.filter((x, i) => !x.turn || i === lastTurn); }
@@ -2779,7 +2793,7 @@ async function closeGame() {
   } catch (e) { alert("Could not close the game: " + e.message); }
 }
 
-/** Shows a game's Forge AI pause, adding an entry for a value (set through the API) that isn't in the list. */
+/** Shows a game's built-in AI pause, adding an entry for a value (set through the API) that isn't in the list. */
 function showForgeSpeed(ms) {
   const fs = $("#forge-speed"), v = String(ms);
   if (![...fs.options].some((o) => o.value === v)) { const o = el("option"); o.value = v; o.textContent = `${ms / 1000} s a move`; fs.append(o); }

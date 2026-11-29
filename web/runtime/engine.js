@@ -133,6 +133,8 @@ export class Engine {
     this.mode = null;
     /** Every answer given, in order ({p, promptId, output}), so the game can be replayed exactly (branching). */
     this.history = [];
+    this.views = new Map();
+    this.viewMs = 0; this.viewCalls = 0; this.respondMs = 0;
   }
 
   static async create() { return new Engine(await loadIronsmith()); }
@@ -142,13 +144,27 @@ export class Engine {
     return res || { loaded: 0, failed: [] };
   }
 
+  /** register(), a few unique cards at a time, awaiting pause() between them. */
+  async registerInChunks(decks, pause, size = 6) {
+    const seen = new Set(), cards = [];
+    for (const d of decks) for (const c of [...d.commanders, ...d.main]) if (!seen.has(c.name)) { seen.add(c.name); cards.push(c); }
+    const failed = [];
+    for (let k = 0; k < cards.length; k += size) {
+      const r = this.g.registerManabrewDeckSources([{ name: "cards", cards: cards.slice(k, k + size) }]);
+      if (r?.failed?.length) failed.push(...r.failed);
+      await pause();
+    }
+    return { loaded: cards.length - failed.length, failed };
+  }
+
   start(cfg) {
     this.cfg = cfg;
     this.players = cfg.names.length;
     const decks = cfg.decks.map((d, i) => ({ name: d.name || "deck " + i, cards: d.main, commanders: d.commanders?.length ? d.commanders : undefined }));
     const conf = {
       playerNames: cfg.names, startingLife: cfg.life, seed: cfg.seed, gameId: cfg.gameId || "g",
-      humanPlayers: cfg.names.map(() => true), decks,
+      // bots are offered only what is proven payable (a person may try anything and back out)
+      humanPlayers: cfg.names.map((_, i) => !(cfg.bots || []).includes(i)), decks,
       format: cfg.commander ? "commander" : "normal",
       commanderNames: cfg.decks.map((d) => (d.commanders?.length ? d.commanders[0].name : null)),
     };
@@ -173,7 +189,7 @@ export class Engine {
     const deck = cfg.decks.map((d) => d.main.map((c) => c.name));
     const libs = deck.map((l) => shuffle(l, rand));
     this.pregame = {
-      rand, deck, libs, first: Math.floor(rand() * n), promptId: 900000,
+      rand, deck, libs, first: 0, promptId: 900000, // the session already put the first player at index 0
       mull: Array(n).fill(0), kept: Array(n).fill(false), putBack: Array(n).fill(0),
       hands: libs.map((l) => l.slice(0, 7)), rest: libs.map((l) => l.slice(7)),
     };
@@ -238,11 +254,24 @@ export class Engine {
     this.pregame = null;
   }
 
-  /** One player's view ({state: {gameView}, prompt?}); viewer null = public information only. */
+  /**
+   * One player's view ({state: {gameView}, prompt?}); viewer null = public information only. Views are kept until the
+   * game changes (an answer, a concession): building one can take a while on a big board.
+   */
   view(p) {
     if (this.pregame) return this.pregameView(p);
-    return p == null ? this.g.manabrewView() : this.g.manabrewView(p);
+    const k = p == null ? "pub" : p;
+    let v = this.views.get(k);
+    if (!v) {
+      const t = Date.now();
+      v = p == null ? this.g.manabrewView() : this.g.manabrewView(p);
+      this.viewMs += Date.now() - t; this.viewCalls++;
+      this.views.set(k, v);
+    }
+    return v;
   }
+
+  changed() { this.views.clear(); }
 
   pregameView(p) {
     const gv = { turn: 0, step: "untap", players: this.cfg.names.map((n, i) => ({ id: "player-" + i, name: n, status: "playing", life: this.cfg.life, counters: {}, manaPool: {}, commanderDamage: {} })), zones: [], stack: [], combatAssignments: [], activePlayerId: "player-" + this.pregame.first, priorityPlayerId: "", gameOver: false };
@@ -261,7 +290,7 @@ export class Engine {
       const pp = this.pregamePrompt();
       return pp ? { p: pp.p, prompt: pp.prompt, view: this.pregameView(pp.p) } : null;
     }
-    const pub = this.g.manabrewView();
+    const pub = this.view(null);
     const gv = pub.state.gameView;
     if (gv.gameOver) return null;
     // the priority holder first (it is nearly always the one deciding), then everyone else
@@ -270,7 +299,7 @@ export class Engine {
     if (pr) order.push(+pr[1]);
     for (let i = 0; i < this.players; i++) if (!order.includes(i)) order.push(i);
     for (const p of order) {
-      const v = this.g.manabrewView(p);
+      const v = this.view(p);
       if (v.prompt) return { p, prompt: v.prompt, view: v };
     }
     return null;
@@ -278,14 +307,18 @@ export class Engine {
 
   /** Answers a prompt. Returns {error} when the engine refused the answer. */
   respond(p, promptId, output) {
+    this.changed();
     if (this.pregame) { this.history.push({ p, promptId, output }); return this.pregameRespond(p, output); }
+    const t = Date.now();
     const r = this.g.manabrewRespond(p, promptId, output);
+    this.respondMs += Date.now() - t;
     if (r && r.error) return { error: r.error.message || r.error.code || "refused" };
     this.history.push({ p, promptId, output });
     return {};
   }
 
   concede(p) {
+    this.changed();
     if (this.pregame) {
       // a concession before the first turn: lay the board out first, so the engine knows the player
       this.pregame.kept.fill(true); this.pregame.putBack.fill(0);

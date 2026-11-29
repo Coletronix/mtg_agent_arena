@@ -374,7 +374,11 @@ export class Session {
       if (this.ended) break;
       if (output == null) { this.doConcede(seat); await this.afterStep(); continue; }
       const act = this.activating; this.activating = null;
-      const r = this.engine.respond(pend.p, pend.prompt.promptId, output);
+      let r = this.engine.respond(pend.p, pend.prompt.promptId, output);
+      if (r.error && output.type === "chooseAction" && (output.output.until || output.output.exhaustStack)) {
+        // the engine wouldn't skip ahead from here: a plain pass
+        r = this.engine.respond(pend.p, pend.prompt.promptId, { type: "chooseAction", output: { type: "pass" } });
+      }
       if (act && !r.error) { const h = this.engine.history[this.engine.history.length - 1]; if (h) h.act = act; }
       if (globalThis.ARENA_DEBUG && this.repeats > 3 && this.repeats < 8) console.log("[arena] repeat", this.repeats, JSON.stringify(output), JSON.stringify(r), JSON.stringify(pend.prompt.input).slice(0, 400));
       if (r.error) {
@@ -408,7 +412,7 @@ export class Session {
   /** The toss winner chooses to play or draw; returns the seat that takes the first turn. */
   async askPlayOrDraw(seat) {
     const n = this.seats.length;
-    const d = new Decision("choose", "You won the coin toss. Do you want to play first or draw first?");
+    const d = new Decision("choose", "You won the coin toss. Do you want to take the first turn (Play) or let the next player start (Draw)?");
     d.addOption("ok", "Press 'Play'", "#play", null);
     d.addOption("cancel", "Press 'Draw'", "#draw", null);
     d.payload.min = 1; d.payload.max = 1;
@@ -477,6 +481,7 @@ export class Session {
 
   async afterStep() {
     const pub = this.engine.view(null).state.gameView;
+    if (this.format === "commander") this.noteCommanderDamage(this.lastPublic, pub);
     // the engine clears the table when the game ends; the board people see stays as it was at that moment
     if (!pub.gameOver) this.preOver = { pub: this.engine.view(null), players: Array.from({ length: this.seats.length }, (_, p) => this.engine.view(p)) };
     this.lastPublic = pub;
@@ -513,8 +518,12 @@ export class Session {
     return out;
   }
 
-  /** A card's name and wire id from any engine id (commander damage is kept by the engine's object id). */
+  /**
+   * A card's name and wire id from any engine id. Commander damage is kept by the engine's object id, which changes
+   * when the commander changes zones: it is named when it first appears (the commander attacking then), else looked up.
+   */
   cardRef(mid) {
+    if (this.cmdRefs?.has(mid)) return this.cmdRefs.get(mid);
     const m = /^card-object-(\d+)$/.exec(mid || "");
     if (m) {
       try {
@@ -525,6 +534,34 @@ export class Session {
     const name = this.cardNameById(mid);
     if (name) return { name, id: this.ids.any(mid) };
     return null;
+  }
+
+  /** Names new commander damage by the commander that was attacking (see cardRef). */
+  noteCommanderDamage(prev, gv) {
+    this.cmdRefs = this.cmdRefs || new Map();
+    for (const p of gv.players) {
+      for (const k of Object.keys(p.commanderDamage || {})) {
+        if (this.cmdRefs.has(k)) continue;
+        let ref = null;
+        const m = /^card-object-(\d+)$/.exec(k);
+        if (m) { try { const d = this.engine.g.objectDetails(BigInt(m[1])); if (d?.name) ref = { name: d.name, id: d.stable_id != null ? "c" + d.stable_id : k }; } catch { /* gone */ } }
+        if (!ref) {
+          // the commanders that were attacking this player
+          const cands = [];
+          for (const g of [prev, gv]) for (const z of g?.zones || []) if (z.zone === "battlefield") for (const c of z.cards) {
+            if (c.visibility === "hidden" || !c.isAttacking || c.ownerId === p.id) continue;
+            const owner = this.seatOfEngine(parseInt(String(c.ownerId).split("-")[1], 10));
+            if (owner?.deck.commanders.includes(c.identity?.name) && !cands.some((x) => x.name === c.identity.name)) cands.push({ name: c.identity.name, id: this.ids.card(c.id) });
+          }
+          if (cands.length === 1) ref = cands[0];
+        }
+        if (!ref) {
+          const others = this.seats.filter((st) => st.engineIndex !== parseInt(p.id.split("-")[1], 10)).flatMap((st) => st.deck.commanders);
+          if (others.length === 1) ref = { name: others[0], id: k.replace(/^card-object-/, "co") };
+        }
+        if (ref) this.cmdRefs.set(k, ref);
+      }
+    }
   }
 
   cardNameById(mid) {

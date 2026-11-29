@@ -24,7 +24,17 @@ const rows = await page.$$(".seatrow");
 await (await rows[0].$(".s-ctl")).selectOption("human");
 await (await rows[1].$(".s-ctl")).selectOption("builtin_ai");
 for (const r of rows) { await (await r.$(".s-src")).selectOption("list"); }
-await (await rows[0].$(".s-pick")).fill("precon:constructed/Abzan Siege");
+const deck = process.env.DECK || "";
+if (deck) {
+  // a pasted deck list in seat 0's link field (as a person pasting Archidekt's export would)
+  await (await rows[0].$(".s-src")).selectOption("url");
+  await page.evaluate((t) => {
+    const i = document.querySelector(".seatrow .s-url");
+    const dt = new DataTransfer(); dt.setData("text", t);
+    i.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, deck);
+  console.log("seat 0 field:", await (await rows[0].$(".s-url")).inputValue());
+} else await (await rows[0].$(".s-pick")).fill("precon:constructed/Abzan Siege");
 await (await rows[1].$(".s-pick")).fill("precon:constructed/Air Forces");
 await page.click("#create");
 await page.waitForFunction(() => /game=/.test(location.hash), null, { timeout: 60000 });
@@ -44,7 +54,10 @@ for (let k = 0; k < steps; k++) {
   const texts = await Promise.all(btns.map((b) => b.textContent()));
   let i = texts.findIndex((t) => /^Keep$|^Play$/.test(t.trim()));
   if (i < 0) i = texts.findIndex((t) => /^Play (?!land)/.test(t.trim()) && !/until/.test(t));
-  if (i < 0) i = texts.findIndex((t) => /Declare attackers|No blocks|Confirm selection/.test(t));
+  if (i < 0) i = texts.findIndex((t) => /^Cast /.test(t.trim()));
+  if (i < 0 && texts.some((t) => /All attack/.test(t))) { await btns[texts.findIndex((t) => /All attack/.test(t))].click(); await page.waitForTimeout(200); i = texts.findIndex((t) => /Declare attackers/.test(t)); }
+  if (i < 0) i = texts.findIndex((t) => /No blocks|Confirm selection/.test(t));
+  if (i < 0 && /Choose|target/i.test(kind + prompt)) i = texts.findIndex((t) => !/Cancel|back out/i.test(t));
   if (i < 0) i = texts.findIndex((t) => /^Pass priority|^Pass$/.test(t.trim()));
   if (i < 0) i = 0;
   console.log(k, kind.trim(), "|", prompt.trim().slice(0, 90).replace(/\s+/g, " "), "→", (texts[i] || "").trim().slice(0, 60));

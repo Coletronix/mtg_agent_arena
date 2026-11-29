@@ -7,7 +7,7 @@
 // go to the bottom, then their order) or none (priority passed at a step without a stop, mana paid automatically).
 
 import { Decision, str, strList, int, bool, norm, truncate, stripLines } from "./decision.js";
-import { phaseName, typeLine, keywords } from "./state.js";
+import { phaseName, typeLine, keywords, STEP_OF } from "./state.js";
 
 const COLOR_NAMES = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", C: "Colorless" };
 
@@ -205,10 +205,17 @@ async function priority(ctx, seat, prompt, view, ask) {
   else { wanted = (myTurn ? seat.ownStops : seat.oppStops).has(phase); why = "no stop at " + phase; }
   if (wanted && seat.passUntilTurn === gv.turn && !oppOnStack) { wanted = false; why = "pass_until end_of_turn"; }
   const pass = { type: "chooseAction", output: { type: "pass" } };
-  if (!wanted) { ctx.autoPass(seat, why); return pass; }
+  // a pass the player didn't choose goes on to this seat's next stop at once: the engine then skips the priority
+  // rounds in between (it still stops for anything new on the stack and for every choice)
+  const autoPassOutput = () => {
+    if (!stackEmpty) return { type: "chooseAction", output: { type: "pass", exhaustStack: true } };
+    const until = nextStop(seat, gv, me);
+    return until ? { type: "chooseAction", output: { type: "pass", until } } : pass;
+  };
+  if (!wanted) { ctx.autoPass(seat, why); return autoPassOutput(); }
 
   const actions = (prompt.input.actions || []).filter((a) => a.type !== "undoMana" && !(a.type === "activateAbility" && a.isManaAbility));
-  if (!actions.length && ctx.autoPassWhenNoActions) { ctx.autoPass(seat, "no playable actions"); return pass; }
+  if (!actions.length && ctx.autoPassWhenNoActions) { ctx.autoPass(seat, "no playable actions"); return stackEmpty ? pass : autoPassOutput(); }
 
   const turnOf = vi.player(gv.activePlayerId)?.name || "?";
   const d = new Decision("priority", `You have priority. Turn ${gv.turn} (${myTurn ? "your turn" : turnOf + "'s turn"}), ${phase}. `
@@ -258,6 +265,26 @@ async function priority(ctx, seat, prompt, view, ask) {
   seat.lastTry = { option: o.id, text: o.text.replace(/\s*\(c\d+\)/g, ""), sig: boardSig(view) };
   if (o.extra.kind === "activate_ability") ctx.noteActivation(seat, o.value);
   return { type: "chooseAction", output: { type: "act", actionId: o.value.id } };
+}
+
+/** The next (player, step) at which this seat stops: {playerId, phase} for the engine's "pass until", or null. */
+const STOP_STEPS = ["upkeep", "draw", "main1", "beginning_of_combat", "declare_attackers", "declare_blockers", "combat_damage", "end_of_combat", "main2", "end_step"];
+function nextStop(seat, gv, me) {
+  if (seat.passUntilMyTurn) return null;
+  const n = gv.players.length;
+  const act = parseInt(String(gv.activePlayerId).split("-")[1], 10);
+  const cur = phaseName(gv.step);
+  let i = STOP_STEPS.indexOf(cur === "first_strike_damage" ? "declare_blockers" : cur);
+  if (i < 0) i = cur === "untap" ? -1 : STOP_STEPS.length;
+  const stopsOf = (p) => ("player-" + p === me ? seat.ownStops : seat.oppStops);
+  // (stops later this turn; with "pass until end of turn" none this turn)
+  if (seat.passUntilTurn !== gv.turn) for (let k = i + 1; k < STOP_STEPS.length; k++) if (stopsOf(act).has(STOP_STEPS[k])) return { playerId: gv.activePlayerId, phase: STEP_OF[STOP_STEPS[k]] };
+  for (let t = 1; t <= n; t++) {
+    const p = (act + t) % n;
+    if (gv.players[p]?.status && gv.players[p].status !== "playing") continue;
+    for (const st of STOP_STEPS) if (stopsOf(p).has(st)) return { playerId: "player-" + p, phase: STEP_OF[st] };
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------------------------------------ combat

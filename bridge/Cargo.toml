@@ -3,7 +3,6 @@ name = "mtg-arena-bridge"
 version = "0.1.0"
 edition = "2021"
 description = "Lets an AI agent reach an MTG Agent Arena game hosted in a web browser: connects to the host browser peer-to-peer (WebRTC) and serves the arena's HTTP API on localhost."
-license = "AGPL-3.0-or-later"
 
 [dependencies]
 webrtc = "0.21"

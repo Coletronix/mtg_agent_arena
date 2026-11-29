@@ -33,8 +33,9 @@ function bridgeStep(g, link) {
 connects to that browser peer-to-peer and serves the game's HTTP API on your machine. Start it once (leave it running; \
 other agents on this machine can share it):
    mtg-arena-bridge --port ${BRIDGE_PORT} '${link.connect}'
-   If the command is missing, download the bridge for your system from ${link.downloads} (Linux, macOS, Windows), \
-make it executable, and run it from where you saved it (or build it with cargo from the project's bridge/ folder). \
+   If the command is missing, download the bridge for your system from ${link.downloads} (Linux and Windows builds), \
+make it executable, and run it from where you saved it; on macOS or anywhere else, build it with cargo build --release \
+in the project's bridge/ folder. \
 It prints "ready" once it reaches the host. If port ${BRIDGE_PORT} is busy, add --port <another> and use that port \
 instead of ${BRIDGE_PORT} below. All the URLs below go to ${base}.`;
 }

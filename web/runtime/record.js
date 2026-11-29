@@ -48,9 +48,16 @@ export class GameRecord {
     if (!this.timer) this.timer = setTimeout(() => this.flush(), FLUSH_MS);
   }
 
-  flush() {
+  async flush() {
     clearTimeout(this.timer); this.timer = null;
     if (!this.buf.length) return;
+    if (!this.counted) {
+      // a game brought back after a reload carries on its record
+      this.counted = true;
+      const g = await store.get("games", this.key());
+      if (g?.chunks > this.chunk) this.chunk = g.chunks;
+      if (!this.buf.length) return;
+    }
     let lines;
     try { lines = this.buf.map((e) => JSON.stringify(e)).join("\n") + "\n"; } catch { lines = ""; }
     this.buf = [];

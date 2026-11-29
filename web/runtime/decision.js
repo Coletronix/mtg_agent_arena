@@ -3,6 +3,7 @@
 
 let SEQ = 0;
 export function resetDecisionIds(n = 0) { SEQ = n; }
+export const decisionSeq = () => SEQ;
 
 export const norm = (s) => (s == null ? null : String(s).trim().toLowerCase().replace(/^#/, ""));
 export const str = (a, k) => (a && a[k] != null && typeof a[k] !== "object" ? String(a[k]) : null);

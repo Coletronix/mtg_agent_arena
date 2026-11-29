@@ -77,6 +77,8 @@
     catch (e) { return { status: 503, body: { error: `Cannot reach the host's browser (${e.message}). It may be closed, or offline.` } }; }
   }
 
+  const homePeerId = () => store("mtgai-peer-id", null);
+
   /** Which host a request goes to: null = this browser. */
   function peerFor(path, headers) {
     const m = /^\/api\/games\/([^/]+)/.exec(path);
@@ -96,15 +98,21 @@
     // the list of games: this browser's, and those of hosts it joined
     if (req.path === "/api/games" && method === "GET") {
       const mine = await local(req);
-      const peers = [...new Set(Object.values(remoteGames()))];
+      const home = !primary && homePeerId() !== peerId ? homePeerId() : null; // this browser's host tab
+      const peers = [...new Set([...Object.values(remoteGames()), ...(home ? [home] : [])])];
       const others = await Promise.all(peers.map((p) => Promise.race([remote(p, req), new Promise((r) => setTimeout(() => r(null), 2500))])));
       const known = remoteGames();
       const games = [...(mine.body.games || [])];
-      others.forEach((o) => { for (const g of o?.body?.games || []) if (known[g.game_id] && !games.some((x) => x.game_id === g.game_id)) games.push(g); });
+      others.forEach((o, i) => { for (const g of o?.body?.games || []) if ((known[g.game_id] || peers[i] === home) && !games.some((x) => x.game_id === g.game_id)) games.push(g); });
       return { status: 200, body: { games } };
     }
     const peer = peerFor(req.path, headers);
-    const res = peer ? await remote(peer, req) : await local(req);
+    let res = peer ? await remote(peer, req) : await local(req);
+    if (!peer && !primary && homePeerId() && (res.status === 404 || (res.status === 401 && /Unknown token/.test(res.body?.error || ""))) && /^\/api\/(games\/[^/]+|agent\/)/.test(req.path)) {
+      // a game this browser hosts in its other tab
+      const other = await remote(homePeerId(), req);
+      if (other.status !== 503) res = other;
+    }
     if (!peer && method === "POST" && res.status === 200 && /^\/api\/games(\/[^/]+\/(rematch|branch))?$/.test(req.path)) startHosting();
     if (peer && res.status === 200 && res.body && res.body.game_id && /\/(rematch|branch)$/.test(req.path)) {
       // a new game started from a remote host's game lives on that host too
@@ -138,6 +146,29 @@
     link: (hash, game) => `${siteUrl()}/#${hash}&peer=${encodeURIComponent(remoteGames()[game] || peerId)}`,
     startHosting,
   };
-  // a host that reloads keeps answering for the games it still has (none after a reload, but agents get an answer)
-  if (Object.keys(store("mtgai-keys", {})).length) startHosting();
+  // One tab of this browser is the host: it brings back the games of a reloaded page and answers other browsers and
+  // agent bridges with this browser's peer id. Any other tab reaches those games through it, as another browser would.
+  let primary = false;
+  const homePeer = store("mtgai-peer-id", null);
+  const becomeHost = () => {
+    primary = true;
+    peerId = homePeer || peerId;
+    sessionStorage.setItem("mtgai-peer-id", peerId);
+    sendEnv();
+    ready.then(() => worker.postMessage({ kind: "restore" }));
+    if (Object.keys(store("mtgai-keys", {})).length) startHosting();
+  };
+  if (navigator.locks?.request) {
+    navigator.locks.request("mtg-arena-host", { ifAvailable: true }, (lock) => {
+      if (!lock) {
+        // another tab hosts: this one gets its own peer id for any game it creates itself
+        if (peerId === homePeer) { peerId = newId(); sessionStorage.setItem("mtgai-peer-id", peerId); sendEnv(); }
+        return null;
+      }
+      becomeHost();
+      return new Promise(() => {}); // held while this tab is open
+    });
+  } else becomeHost();
+  window.arena.isHostTab = () => primary;
+  window.arena.homePeer = () => homePeer;
 })();

@@ -15,6 +15,7 @@ import { GameRecord } from "./record.js";
 import { botAnswer } from "./bot.js";
 import { imageOf } from "./cards.js";
 import { deckSummary } from "./decks.js";
+import { LiveStore } from "./persist.js";
 
 const rand = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return b; };
 const b64 = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -157,6 +158,26 @@ export class Session {
     this.seed = (rand(4).reduce((a, b) => a * 256 + b, 0) >>> 0) || 1;
     this.loopWake = null;
     this.images = new Map();
+    this.live = new LiveStore(this);
+  }
+
+  /** A game saved before the page was reloaded (see persist.js), set up again; a running one is resumed. */
+  static fromSaved({ meta, decks, history, activity }) {
+    const g = new Session({ id: meta.id, format: meta.format, timeout: meta.timeout, startingLife: meta.startingLife });
+    Object.assign(g, {
+      hostKey: meta.hostKey, createdAt: meta.createdAt, startedAt: meta.startedAt, autoPassWhenNoActions: meta.autoPass,
+      concedeAfterTimeouts: meta.concedeAfter, aiDelayMs: meta.aiDelay, seed: meta.seed, origin: meta.origin, parentId: meta.parentId,
+    });
+    g.live.histChunks = meta.histChunks || 0; g.live.actChunks = meta.actChunks || 0;
+    meta.seats.forEach((m, i) => {
+      const s = g.addSeat(m.kind, decks[i], m.name, m.token);
+      Object.assign(s, { nameFixed: m.nameFixed, joined: m.joined, conceded: !!m.conceded, concedeRequested: !!m.conceded, autoPayMana: m.autoPayMana, respondToOwnStack: m.respondToOwnStack, respondToOpponentTriggers: m.respondToOpponentTriggers });
+      s.ownStops = new Set(m.ownStops); s.oppStops = new Set(m.oppStops);
+    });
+    g.activity = activity.slice(-5000);
+    g.activitySeq = Math.max(meta.activitySeq || 0, ...activity.map((a) => a.seq || 0), 0);
+    if (meta.status === "running" && meta.firstSeat != null) g.resume = { history, first: meta.firstSeat, round: meta.branchRound || 0 };
+    return g;
   }
 
   addSeat(kind, deck, name, token) {
@@ -175,7 +196,7 @@ export class Session {
     if (this.isOver()) return;
     this.ended = true;
     this.recordActivity(-1, "info", "The host ended the game.");
-    if (!this.engine || this.status === "lobby") { this.status = "finished"; this.finishedAt = Date.now(); this.winner = "draw"; this.record.finish(); }
+    if (!this.engine || this.status === "lobby") { this.status = "finished"; this.finishedAt = Date.now(); this.winner = "draw"; this.record.finish(); this.live.drop(); }
     for (const s of this.seats) { if (s.current && !s.current.done) s.resolveCurrent?.(s.current.defaultAnswer); s.wake(); }
     this.wakeLoop();
   }
@@ -198,6 +219,7 @@ export class Session {
     chosen.lastSeen = Date.now();
     this.recordActivity(chosen.index, "join", `${chosen.name} reserved seat ${chosen.index} (${chosen.deck.name})`);
     if (this.seats.every((s) => s.joined)) this.start();
+    this.live.saveMeta();
     return chosen;
   }
 
@@ -232,7 +254,7 @@ export class Session {
       autoPassWhenNoActions: this.autoPassWhenNoActions,
       isTrigger: (s) => self.chronicle.isTrigger(s),
       autoPass: (seat, why) => self.autoPass(seat, why),
-      noteActivation: (seat, action) => self.chronicle.expectActivation("player-" + seat.engineIndex, action.cardId),
+      noteActivation: (seat, action) => { self.chronicle.expectActivation("player-" + seat.engineIndex, action.cardId); self.activating = action.cardId; },
       expectAutoPay: (seat, inp, vi) => { self.autoPayFor = { seat, untapped: [...vi.cards.values()].filter((c) => c.zone === "battlefield" && c.controllerId === "player-" + seat.engineIndex && !c.tapped).map((c) => c.id), what: `${inp.cardName} (${self.ids.card(inp.cardId)})` }; },
       note: (seat, text) => seat.note(text),
       noteMulligan: (seat, keep, n, count) => self.chronicle.add("mulligan", keep ? `${self.engineName(seat)} has kept a hand of ${n - (count || 0)} cards` : `${self.engineName(seat)} has mulliganed${count ? " again" : ""}`),
@@ -246,7 +268,8 @@ export class Session {
   async run() {
     const n = this.seats.length;
     let first;
-    if (this.branch) first = this.branch.first;
+    if (this.resume) first = this.resume.first;
+    else if (this.branch) first = this.branch.first;
     else {
       const winner = this.seats[Math.floor((this.seed % 1000) / 1000 * n)];
       this.recordActivity(-1, "info", `${winner.name} won the coin toss.`);
@@ -254,6 +277,7 @@ export class Session {
       if (this.ended) return this.finish();
     }
     this.firstSeat = first;
+    this.live.saveMeta();
     for (const s of this.seats) s.engineIndex = (s.index - first + n) % n;
     const order = [...this.seats].sort((a, b) => a.engineIndex - b.engineIndex);
     this.engineNames = order.map((s) => this.uniqueName(s));
@@ -269,7 +293,7 @@ export class Session {
     };
     const started = this.engine.start(cfg);
     if (started.mode === "puzzle") this.recordActivity(-1, "info", "The decks were started without the format's deck checks (" + truncate(started.reason, 160) + ").");
-    this.chronicle = new Chronicle(this.ids, n, { firstSeat: 0, startRound: this.branch?.round || 0 });
+    this.chronicle = new Chronicle(this.ids, n, { firstSeat: 0, startRound: this.branch?.round || this.resume?.round || 0 });
     this.stateBuilder = new StateBuilder({
       ids: this.ids,
       seats: order.map((s) => ({ label: s.name + (s.kind === KIND.BOT ? " [built-in AI]" : s.kind === KIND.HUMAN ? " [human]" : ""), deck: s.deck.name, commanders: s.deck.commanders })),
@@ -281,7 +305,26 @@ export class Session {
       cardRef: (mid) => this.cardRef(mid),
     });
     this.record.writeSummary();
-    if (this.branch) {
+    if (this.resume) {
+      // the page was reloaded: play the saved answers again, telling the log and the timeline as it goes
+      this.loopState = "restoring the game after a reload";
+      this.recordActivity(-1, "info", `The host's page was reloaded: the game is brought back (${this.resume.history.length} moves).`);
+      this.chronicle.step(this.engine.view(null).state.gameView);
+      let k = 0;
+      for (const h of this.resume.history) {
+        if (h.directive === "concede") { this.engine.concede(h.p); const st = this.seatOfEngine(h.p); if (st) st.conceded = true; }
+        else {
+          this.engine.pending();
+          if (h.act) this.chronicle.expectActivation("player-" + h.p, h.act);
+          this.engine.respond(h.p, h.promptId, h.output);
+        }
+        this.lastPublic = this.engine.view(null).state.gameView;
+        this.chronicle.step(this.lastPublic);
+        this.timeline.capture();
+        if (++k % 20 === 0) await tick();
+      }
+      this.resume = null;
+    } else if (this.branch) {
       // replay the parent game up to the chosen moment (the engine is deterministic: same seed, same answers)
       const errors = this.engine.replay(this.branch.history);
       if (errors) console.warn(`branch ${this.id}: ${errors} answers could not be replayed`);
@@ -289,6 +332,9 @@ export class Session {
     } else this.recordActivity(-1, "info", `Game started: ${this.format === "commander" ? "Commander" : "Constructed"}, ${n} players.`);
     this.chronicle.step(this.engine.view(null).state.gameView);
     this.timeline.capture();
+    // from here on every answer is saved, so a reload can bring the game back
+    this.engine.onAnswer = (h) => this.live.answer(h);
+    this.live.flush();
     const ctx = this.ctxFor();
     let lastTurn = -1;
     while (!this.ended) {
@@ -327,7 +373,9 @@ export class Session {
       this.loopState = `engine: answer to ${pend.prompt.input.type}`;
       if (this.ended) break;
       if (output == null) { this.doConcede(seat); await this.afterStep(); continue; }
+      const act = this.activating; this.activating = null;
       const r = this.engine.respond(pend.p, pend.prompt.promptId, output);
+      if (act && !r.error) { const h = this.engine.history[this.engine.history.length - 1]; if (h) h.act = act; }
       if (globalThis.ARENA_DEBUG && this.repeats > 3 && this.repeats < 8) console.log("[arena] repeat", this.repeats, JSON.stringify(output), JSON.stringify(r), JSON.stringify(pend.prompt.input).slice(0, 400));
       if (r.error) {
         seat.pendingErrors.push("That action was not allowed: " + r.error);
@@ -451,6 +499,7 @@ export class Session {
     setTimeout(() => this.recordActivity(-1, "info", over), this.ended ? 0 : 1500);
     try { this.timeline.capture(true); } catch { /* the engine may be gone */ }
     this.record.finish();
+    this.live.drop();
     for (const s of this.seats) { if (s.current && !s.current.done) s.resolveCurrent?.(s.current.defaultAnswer); s.wake(); }
   }
 
@@ -502,6 +551,7 @@ export class Session {
   recordActivity(seat, kind, text, extra) {
     const a = { seq: ++this.activitySeq, time: Date.now(), seat, kind, text, ...(extra || {}) };
     this.activity.push(a);
+    this.live.activity(a);
     if (this.activity.length > 5000) this.activity.shift();
     this.record.event("activity", { seat, type: kind, text, reasoning: extra?.reasoning });
     return a;

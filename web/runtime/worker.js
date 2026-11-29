@@ -17,6 +17,8 @@ const arena = new Arena({
 self.onmessage = async (e) => {
   const m = e.data || {};
   if (m.kind === "env") { env = { ...env, ...m.env }; return; }
+  // only the tab that hosts brings back the games of a reloaded page (shim.js holds a lock for that)
+  if (m.kind === "restore") { arena.restore(); return; }
   if (m.kind !== "req") return;
   let res;
   try { res = await arena.handle(m.req); }

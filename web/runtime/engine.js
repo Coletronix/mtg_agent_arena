@@ -309,14 +309,17 @@ export class Engine {
   /** Answers a prompt. Returns {error} when the engine refused the answer. */
   respond(p, promptId, output) {
     this.changed();
-    if (this.pregame) { this.history.push({ p, promptId, output }); return this.pregameRespond(p, output); }
+    if (this.pregame) { this.record({ p, promptId, output }); return this.pregameRespond(p, output); }
     const t = Date.now();
     const r = this.g.manabrewRespond(p, promptId, output);
     this.respondMs += Date.now() - t;
     if (r && r.error) return { error: r.error.message || r.error.code || "refused" };
-    this.history.push({ p, promptId, output });
+    this.record({ p, promptId, output });
     return {};
   }
+
+  /** Keeps an answer in the history (and tells onAnswer, which saves it for a reload). */
+  record(h) { this.history.push(h); this.onAnswer?.(h); }
 
   /** Plays the given answers again (a branch: the engine is deterministic, so the game ends up exactly where it was). */
   replay(history) {
@@ -337,7 +340,7 @@ export class Engine {
       this.finishPregame();
     }
     try { this.g.manabrewApplyDirective(p, { type: "concede" }); } catch { try { this.g.forfeitPlayer(p); } catch { /* already out */ } }
-    this.history.push({ p, directive: "concede" });
+    this.record({ p, directive: "concede" });
   }
 
   uiState() { try { return this.g.uiState(); } catch { return null; } }

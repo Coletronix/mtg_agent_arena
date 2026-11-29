@@ -7,7 +7,9 @@ import { loadDeck, resolveDeck, deckList, deckSummary, isRandom, isPrecon, DeckE
 import { namedCard, imageOf } from "./cards.js";
 import { GameRecord } from "./record.js";
 import { text as promptText, BRIDGE_PORT } from "./prompts.js";
-import { str, strList, int, bool, norm } from "./decision.js";
+import { str, strList, int, bool, norm, resetDecisionIds } from "./decision.js";
+import { LiveStore } from "./persist.js";
+import { store } from "./store.js";
 import { STEP_OF, phaseName } from "./state.js";
 
 const PHASE_NAMES = ["untap", "upkeep", "draw", "main1", "beginning_of_combat", "declare_attackers", "declare_blockers", "first_strike_damage", "combat_damage", "end_of_combat", "main2", "end_step", "cleanup"];
@@ -31,6 +33,24 @@ export class Arena {
     this.counter++;
     await GameRecord.setCounter(this.counter);
     return `g${this.counter}${(Date.now() % 100000).toString(36)}`;
+  }
+
+  /** Brings back the games this browser hosted before the page was reloaded (see persist.js). */
+  async restore() {
+    if (this.restored) return;
+    this.restored = true;
+    const seq = await store.get("meta", "decisionSeq");
+    if (typeof seq === "number") resetDecisionIds(seq + 100);
+    for (const saved of await LiveStore.loadAll()) {
+      if (this.games.has(saved.meta.id)) continue;
+      try {
+        const g = Session.fromSaved(saved);
+        const rec = await store.get("games", g.id);
+        g.record.chunk = rec?.chunks || 0; g.record.counted = true;
+        this.attach(g);
+        if (g.resume) { const at = g.startedAt; g.start(); g.startedAt = at || g.startedAt; }
+      } catch (e) { console.warn("could not bring back game " + saved.meta.id, e); }
+    }
   }
 
   bridgeBase() { return `http://localhost:${BRIDGE_PORT}`; }
@@ -94,12 +114,13 @@ export class Arena {
       }
       if (p.length === 4 && p[3] === "rematch" && method === "POST") { this.requireHost(req, g); return this.rematch(g); }
       if (p.length === 4 && p[3] === "branch" && method === "POST") { this.requireHost(req, g); return this.branch(g, req.body || {}); }
-      if (p.length === 4 && p[3] === "close" && method === "POST") { this.requireHost(req, g); g.end(); this.games.delete(g.id); return { ok: true, closed: g.id }; }
+      if (p.length === 4 && p[3] === "close" && method === "POST") { this.requireHost(req, g); g.end(); g.live.drop(); this.games.delete(g.id); return { ok: true, closed: g.id }; }
       if (p.length === 4 && p[3] === "pace" && method === "POST") {
         this.requireHost(req, g);
         const delay = int(req.body, "ai_delay_ms") ?? int(req.body, "forge_ai_delay_ms");
         if (delay == null) throw new ApiError(400, 'Give "ai_delay_ms".');
         g.setAiDelay(delay);
+        g.live.saveMeta();
         return { ok: true, ai_delay_ms: g.aiDelayMs, forge_ai_delay_ms: g.aiDelayMs };
       }
       if (p.length === 4 && p[3] === "concede" && method === "POST") {
@@ -142,7 +163,7 @@ export class Arena {
           return this.cardInfo(s, p[3]);
         }
         case "settings":
-          if (method === "POST" || method === "PUT") this.applySettings(s, req.body || {});
+          if (method === "POST" || method === "PUT") { this.applySettings(s, req.body || {}); s.session.live.saveMeta(); }
           return settingsJson(s);
         case "concede":
           s.requestConcede();
@@ -235,6 +256,7 @@ export class Arena {
     });
     this.attach(g);
     g.record.writeSummary();
+    await g.live.created();
     if (g.seats.every((s) => s.joined)) g.start();
     const m = g.lobbyJson(true, this.bridgeBase(), (s) => this.inviteUrl(g, s));
     m.host_key = g.hostKey;
@@ -260,9 +282,10 @@ export class Arena {
     return g;
   }
 
-  created(g) {
+  async created(g) {
     this.attach(g);
     g.record.writeSummary();
+    await g.live.created();
     if (g.seats.every((s) => s.joined)) g.start();
     const m = g.lobbyJson(true, this.bridgeBase(), (s) => this.inviteUrl(g, s));
     m.host_key = g.hostKey;
@@ -275,7 +298,7 @@ export class Arena {
     const g = await this.gameLike(old, over);
     g.origin = "Rematch of " + old.id;
     if (over) this.games.delete(old.id);
-    const m = this.created(g);
+    const m = await this.created(g);
     m.closed = over ? old.id : null;
     m.tokens_carried = over;
     return m;
@@ -290,7 +313,7 @@ export class Arena {
     g.seed = old.seed;
     g.branch = { history: old.engine.history.slice(0, bp.hist), first: old.firstSeat, round: bp.round };
     g.origin = `Branch of ${old.id} at round ${bp.round} (${bp.active}'s turn, ${String(bp.phase).replace("main1", "first main phase").replace("main2", "second main phase").replace(/_/g, " ")})`;
-    const m = this.created(g);
+    const m = await this.created(g);
     m.stack_dropped = false;
     return m;
   }

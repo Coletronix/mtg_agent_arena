@@ -278,7 +278,7 @@ export class Session {
       knockout: (pid) => this.chronicle.knockoutOf(parseInt(pid.slice(1), 10)),
       stats: () => this.chronicle.statsJson(this.engine.view(null).state.gameView),
       commanders: (i) => this.commandersOf(i),
-      nameOf: (mid) => this.cardNameById(mid),
+      cardRef: (mid) => this.cardRef(mid),
     });
     this.record.writeSummary();
     if (this.branch) {
@@ -416,6 +416,8 @@ export class Session {
 
   async afterStep() {
     const pub = this.engine.view(null).state.gameView;
+    // the engine clears the table when the game ends; the board people see stays as it was at that moment
+    if (!pub.gameOver) this.preOver = { pub: this.engine.view(null), players: Array.from({ length: this.seats.length }, (_, p) => this.engine.view(p)) };
     this.lastPublic = pub;
     this.chronicle.step(pub);
     this.timeline.capture();
@@ -431,7 +433,9 @@ export class Session {
     if (this.ended) this.winner = "draw";
     else if (gv?.gameOver) { const w = gv.players.find((p) => p.id === gv.winnerId); this.winner = w ? this.seatOfEngine(+w.id.split("-")[1])?.name || w.name : "draw"; }
     this.status = this.error ? "error" : "finished";
-    this.recordActivity(-1, "info", "Game over. " + (this.winner == null ? "" : this.winner === "draw" ? "It's a draw." : this.winner + " won."));
+    // (a moment later: viewers first get the last moves of the game, then its end)
+    const over = "Game over. " + (this.winner == null ? "" : this.winner === "draw" ? "It's a draw." : this.winner + " won.");
+    setTimeout(() => this.recordActivity(-1, "info", over), this.ended ? 0 : 1500);
     try { this.timeline.capture(true); } catch { /* the engine may be gone */ }
     this.record.finish();
     for (const s of this.seats) { if (s.current && !s.current.done) s.resolveCurrent?.(s.current.defaultAnswer); s.wake(); }
@@ -447,6 +451,20 @@ export class Session {
     return out;
   }
 
+  /** A card's name and wire id from any engine id (commander damage is kept by the engine's object id). */
+  cardRef(mid) {
+    const m = /^card-object-(\d+)$/.exec(mid || "");
+    if (m) {
+      try {
+        const d = this.engine.g.objectDetails(BigInt(m[1]));
+        if (d?.name) return { name: d.name, id: d.stable_id != null ? "c" + d.stable_id : this.ids.any(mid) };
+      } catch { /* the object is gone */ }
+    }
+    const name = this.cardNameById(mid);
+    if (name) return { name, id: this.ids.any(mid) };
+    return null;
+  }
+
   cardNameById(mid) {
     const gv = this.lastPublic || this.engine?.view(null).state.gameView;
     for (const z of gv?.zones || []) for (const c of z.cards) if (c.id === mid) return c.identity?.name;
@@ -456,7 +474,14 @@ export class Session {
   /** The state a seat sees (null seat: everything). */
   stateFor(seat, compact = false, textSeen = null) {
     if (!this.engine || this.engine.pregame) return null;
-    return this.stateBuilder.build(this.engine, seat ? seat.engineIndex : null, { compact, textSeen });
+    const viewer = seat ? seat.engineIndex : null;
+    const fin = this.engine.view(null).state.gameView;
+    if (fin.gameOver && this.preOver) {
+      const over = (v) => ({ ...v, prompt: undefined, state: { gameView: { ...v.state.gameView, players: fin.players, gameOver: true, winnerId: fin.winnerId, stack: [], combatAssignments: [] } } });
+      const views = viewer == null ? this.preOver.players.map(over) : [over(this.preOver.players[viewer])];
+      return this.stateBuilder.fromViews(views, viewer, { compact, textSeen });
+    }
+    return this.stateBuilder.build(this.engine, viewer, { compact, textSeen });
   }
 
   // ---------------------------------------------------------------------------------------------- activity feed

@@ -1,0 +1,8 @@
+{
+  "name": "mtg-agent-arena-tests",
+  "private": true,
+  "type": "module",
+  "description": "Headless tests: whole games under Node, and the viewer in a real browser (playwright-core with the system Chromium).",
+  "scripts": { "bots": "node bots_game.mjs", "browser": "node browser_test.mjs" },
+  "devDependencies": { "playwright-core": "1.49.1" }
+}

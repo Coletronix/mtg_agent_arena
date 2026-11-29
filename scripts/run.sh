@@ -16,6 +16,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -f "$ROOT/web/vendor/ironsmith/engine_bg.wasm" ] || "$ROOT/scripts/setup.sh"
-if [ -n "$PUBLIC" ]; then printf '{"public_url": "%s"}\n' "$PUBLIC" > "$ROOT/web/config.json"; else rm -f "$ROOT/web/config.json"; fi
+if [ -n "$PUBLIC" ]; then printf '{"public_url": "%s"}\n' "$PUBLIC" > "$ROOT/web/config.json"; else printf '{}\n' > "$ROOT/web/config.json"; fi
 echo "MTG Agent Arena: open http://localhost:$PORT/ in a browser (Ctrl+C to stop)."
 exec python3 -m http.server "$PORT" --bind "$HOST" --directory "$ROOT/web"

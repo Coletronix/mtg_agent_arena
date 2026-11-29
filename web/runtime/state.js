@@ -151,7 +151,11 @@ export class StateBuilder {
       const cmdrs = this.ctx.commanders?.(i) || [];
       if (cmdrs.length) pm.commanders = cmdrs;
       const cd = {};
-      for (const [k, v] of Object.entries(p.commanderDamage || {})) if (v > 0) cd[`${this.ctx.nameOf?.(k) || k} (${ids.any(k)})`] = v;
+      for (const [k, v] of Object.entries(p.commanderDamage || {})) {
+        if (!(v > 0)) continue;
+        const ref = this.ctx.cardRef?.(k) || { name: k, id: ids.any(k) };
+        cd[`${ref.name} (${ref.id})`] = v;
+      }
       if (Object.keys(cd).length) pm.commander_damage_taken = cd;
       const seat = this.ctx.seats[i];
       if (seat?.label) pm.seat_name = seat.label;

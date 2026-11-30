@@ -2,6 +2,7 @@
 // (shim.js) forwards every /api request here: its own, and those other browsers and agent bridges send over WebRTC.
 
 import { Arena } from "./api.js";
+import { setEngineSource } from "./engine.js";
 
 let env = { siteUrl: "", peerId: null };
 const base = new URL("../", import.meta.url).href;
@@ -16,7 +17,14 @@ const arena = new Arena({
 
 self.onmessage = async (e) => {
   const m = e.data || {};
-  if (m.kind === "env") { env = { ...env, ...m.env }; return; }
+  if (m.kind === "env") {
+    env = { ...env, ...m.env };
+    if (m.env.engine && /^[\w.-]+$/.test(m.env.engine)) {
+      const dir = new URL(`../vendor/${m.env.engine}/`, import.meta.url).href;
+      setEngineSource({ module: dir + "ironsmith.js", wasm: dir + "engine_bg.wasm" });
+    }
+    return;
+  }
   // only the tab that hosts brings back the games of a reloaded page (shim.js holds a lock for that)
   if (m.kind === "restore") { arena.restore(); return; }
   if (m.kind !== "req") return;

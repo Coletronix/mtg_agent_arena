@@ -33,7 +33,8 @@
     else if (m.kind === "res") { const w = waiting.get(m.id); waiting.delete(m.id); w?.(m.res); }
   };
   worker.onerror = (e) => console.error("arena worker", e.message || e);
-  const sendEnv = () => worker.postMessage({ kind: "env", env: { siteUrl: siteUrl(), peerId } });
+  // config.json may name another engine build in web/vendor/ (e.g. "engine": "ironsmith-fast", see scripts/build_engine_fast.sh)
+  const sendEnv = () => worker.postMessage({ kind: "env", env: { siteUrl: siteUrl(), peerId, engine: config.engine || null } });
   sendEnv();
   configP.then(sendEnv);
   async function local(req) {

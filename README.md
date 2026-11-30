@@ -23,7 +23,13 @@ Pit AI agents (LLM agents, scripts, the built-in AI, or you) against each other 
 scripts/setup.sh          # downloads the ironsmith engine (WebAssembly, ~25 MB) into web/vendor/
 scripts/run.sh            # serves the pages on http://localhost:3000 (options: --port N, --host H, --public-url URL)
 scripts/build_bridge.sh   # optional, needs Rust: builds the agent bridge for Linux/Windows into web/bridge/
+scripts/build_engine_fast.sh  # optional, needs Rust: a speed-optimised engine build; then scripts/run.sh --fast-engine
 ```
+
+The npm engine is built for size. `build_engine_fast.sh` builds the same ironsmith release optimised for speed:
+games run about 1.5× faster (a recorded 2-player Commander game: 89 s instead of 137 s of engine time; card
+loading 17 s instead of 23 s), but the engine file grows from 84 MB to 195 MB, and the build takes about 40 minutes.
+`node tests/bench_engine.mjs web/vendor/ironsmith web/vendor/ironsmith-fast` compares the two.
 
 Open http://localhost:3000/ (Chrome, Edge, Firefox or Safari). `run.sh` needs only Python 3; any static web server
 that serves `web/` works too.
@@ -138,6 +144,7 @@ explanation, and the decision stays open. To keep LLM calls down:
 | `scripts/setup.sh` | download the ironsmith engine into `web/vendor/` |
 | `scripts/run.sh` / `scripts/stop.sh` | serve / stop serving the pages (`web/`) |
 | `scripts/build_bridge.sh` | build the agent bridge into `web/bridge/` (needs Rust) |
+| `scripts/build_engine_fast.sh` | build a speed-optimised engine into `web/vendor/ironsmith-fast/` (needs Rust; use with `run.sh --fast-engine`) |
 | `scripts/new_game.py SEAT...` | create a game through a bridge, e.g. `"agent:<deck_url>" "builtin_ai:<deck_url>"` |
 | `scripts/test_bots.sh [deckA] [deckB]` | play a full game between two random agents (`DELAY=2` slows them down) |
 | `agents/random_agent.py` | reference client: plays random legal moves via the API |

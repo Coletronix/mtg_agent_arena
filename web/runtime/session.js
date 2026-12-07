@@ -158,6 +158,10 @@ export class Session {
     this.seed = (rand(4).reduce((a, b) => a * 256 + b, 0) >>> 0) || 1;
     this.loopWake = null;
     this.images = new Map();
+    this.seatPrintings = new Map();
+    this.seatPrintingCursors = new Map();
+    this.instanceImages = new Map();
+    this.lastTimelineSig = null;
     this.live = new LiveStore(this);
   }
 
@@ -237,6 +241,7 @@ export class Session {
     this.run().catch((e) => {
       console.error("game " + this.id + " crashed", e);
       this.error = String(e?.message || e);
+      this.compileProgress = { phase: "error", done: 0, total: 0, message: this.error };
       this.status = "error";
       this.finishedAt = Date.now();
       this.recordActivity(-1, "info", "The game stopped with an error: " + this.error);
@@ -271,6 +276,7 @@ export class Session {
     if (this.resume) first = this.resume.first;
     else if (this.branch) first = this.branch.first;
     else {
+      this.compileProgress = { phase: "coin_toss", done: 0, total: 0, message: "Coin toss..." };
       const winner = this.seats[Math.floor((this.seed % 1000) / 1000 * n)];
       this.recordActivity(-1, "info", `${winner.name} won the coin toss.`);
       first = await this.askPlayOrDraw(winner);
@@ -281,10 +287,40 @@ export class Session {
     for (const s of this.seats) s.engineIndex = (s.index - first + n) % n;
     const order = [...this.seats].sort((a, b) => a.engineIndex - b.engineIndex);
     this.engineNames = order.map((s) => this.uniqueName(s));
+    this.compileProgress = { phase: "wasm", done: 0, total: 0, message: "Loading ironsmith engine..." };
     this.engine = await Engine.create();
     // compiling the cards takes a while (about 0.1 s a card): a few at a time, so the viewer keeps being answered
-    await this.engine.registerInChunks(order.map((s) => ({ name: s.deck.name, main: s.deck.main.map(deckCard), commanders: s.deck.commandersData.map(deckCard) })), tick);
-    for (const s of this.seats) for (const c of [...s.deck.main, ...s.deck.commandersData, ...s.deck.sideboard]) if (!this.images.has(c.name)) this.images.set(c.name, imageOf(c));
+    await this.engine.registerInChunks(
+      order.map((s) => ({ name: s.deck.name, main: s.deck.main.map(deckCard), commanders: s.deck.commandersData.map(deckCard) })),
+      tick,
+      10,
+      (done, total) => {
+        this.compileProgress = {
+          phase: "compiling",
+          done,
+          total,
+          message: `Compiling cards: ${done} / ${total}`,
+        };
+      }
+    );
+    this.compileProgress = { phase: "starting", done: 1, total: 1, message: "Starting game..." };
+    // Preserve exact per-seat, per-copy printing art so each deck and basic land keeps its own artwork
+    this.seatPrintings.clear();
+    this.seatPrintingCursors.clear();
+    this.instanceImages.clear();
+    for (const s of order) {
+      const byName = new Map();
+      for (const c of [...s.deck.commandersData, ...s.deck.main, ...s.deck.sideboard]) {
+        const url = imageOf(c);
+        if (!url) continue;
+        const key = String(c.name || "").trim().toLowerCase();
+        if (!byName.has(key)) byName.set(key, []);
+        byName.get(key).push(url);
+        if (!this.images.has(key)) this.images.set(key, url);
+      }
+      this.seatPrintings.set(s.engineIndex, byName);
+      this.seatPrintingCursors.set(s.engineIndex, new Map());
+    }
     const cfg = {
       names: this.engineNames, life: this.startingLife ?? (this.format === "commander" ? 40 : 20), seed: this.seed, gameId: this.id,
       commander: this.format === "commander",
@@ -292,6 +328,7 @@ export class Session {
       decks: order.map((s) => ({ name: s.deck.name, main: s.deck.main.map(deckCard), commanders: this.format === "commander" ? s.deck.commandersData.map(deckCard) : [] })),
     };
     const started = this.engine.start(cfg);
+    this.compileProgress = { phase: "ready", done: 1, total: 1, message: "Ready" };
     if (started.mode === "puzzle") this.recordActivity(-1, "info", "The decks were started without the format's deck checks (" + truncate(started.reason, 160) + ").");
     this.chronicle = new Chronicle(this.ids, n, { firstSeat: 0, startRound: this.branch?.round || this.resume?.round || 0 });
     this.stateBuilder = new StateBuilder({
@@ -481,14 +518,35 @@ export class Session {
     void before;
   }
 
+  /** Compact signature of visible board state so priority-only passes skip expensive full-player timeline captures. */
+  publicBoardSig(gv) {
+    if (!gv) return "";
+    const ps = (gv.players || []).map((p) => `${p.life}:${p.status}:${p.counters?.poison || 0}`).join(",");
+    const zs = (gv.zones || [])
+      .filter((z) => z.zone !== "library")
+      .map((z) => `${z.ownerId}:${z.zone}:${z.count ?? z.cards?.length ?? 0}:${(z.cards || []).filter((c) => c.tapped).length}:${(z.cards || []).filter((c) => c.isAttacking).length}`)
+      .join("|");
+    return `${gv.turn}|${gv.step}|${gv.activePlayerId}|${(gv.stack || []).length}|${(gv.combatAssignments || []).length}|${ps}|${zs}`;
+  }
+
   async afterStep() {
     const pub = this.engine.view(null).state.gameView;
     if (this.format === "commander") this.noteCommanderDamage(this.lastPublic, pub);
-    // the engine clears the table when the game ends; the board people see stays as it was at that moment
-    if (!pub.gameOver) this.preOver = { pub: this.engine.view(null), players: Array.from({ length: this.seats.length }, (_, p) => this.engine.view(p)) };
     this.lastPublic = pub;
     this.chronicle.step(pub);
-    this.timeline.capture();
+    const sig = this.publicBoardSig(pub);
+    const boardChanged = sig !== this.lastTimelineSig;
+    if (boardChanged || pub.gameOver) {
+      this.lastTimelineSig = sig;
+      // the engine clears the table when the game ends; keep the latest board without re-querying all players on priority-only passes
+      if (!pub.gameOver) {
+        this.preOver = {
+          pub: this.engine.view(null),
+          players: Array.from({ length: this.seats.length }, (_, p) => this.engine.view(p)),
+        };
+      }
+      this.timeline.capture();
+    }
     if (pub.gameOver) this.wakeAll();
   }
 
@@ -520,12 +578,33 @@ export class Session {
     return out;
   }
 
-  /** A card's picture: from the decks' card data, or (tokens and the like) looked up in the background. */
+  /** A card's picture: exact per-card-instance printing from the owner's deck, falling back to tokens/name lookup. */
   imageFor(name, c) {
-    if (this.images.has(name)) return this.images.get(name);
+    const cid = c?.id ? String(c.id) : "";
+    if (cid && this.instanceImages.has(cid)) return this.instanceImages.get(cid);
+    const key = String(name || "").trim().toLowerCase();
+    const ownerMatch = /^player-(\d+)$/.exec(String(c?.ownerId || ""));
+    if (ownerMatch && key && !c?.identity?.isToken) {
+      const ownerIdx = parseInt(ownerMatch[1], 10);
+      const list = this.seatPrintings.get(ownerIdx)?.get(key);
+      if (list && list.length > 0) {
+        let url;
+        if (list.length === 1 || !cid) {
+          url = list[0];
+        } else {
+          const cursors = this.seatPrintingCursors.get(ownerIdx);
+          const idx = cursors.get(key) || 0;
+          url = list[idx % list.length];
+          cursors.set(key, idx + 1);
+        }
+        if (cid) this.instanceImages.set(cid, url);
+        return url;
+      }
+    }
+    if (key && this.images.has(key)) return this.images.get(key);
     if (c?.identity?.isToken && name) {
-      this.images.set(name, null);
-      tokenImage(name).then((url) => { if (url) this.images.set(name, url); });
+      this.images.set(key, null);
+      tokenImage(name).then((url) => { if (url) this.images.set(key, url); });
     }
     return null;
   }
@@ -674,6 +753,7 @@ export class Session {
   lobbyJson(host, baseUrl, inviteUrl) {
     const m = { game_id: this.id, status: this.status, format: this.format, decision_timeout_s: this.decisionTimeoutSeconds, forge_ai_delay_ms: this.aiDelayMs, ai_delay_ms: this.aiDelayMs, created_at: this.createdAt };
     if (this.error) m.error = this.error;
+    if (this.compileProgress) m.compile_progress = this.compileProgress;
     if (this.winner) m.winner = this.winner;
     if (this.origin) m.origin = this.origin;
     if (this.parentId) m.parent_id = this.parentId;

@@ -20,9 +20,19 @@ export async function loadIronsmith() {
         wasm: new URL("../vendor/ironsmith/engine_bg.wasm", import.meta.url).href,
       };
       const mod = await import(/* @vite-ignore */ s.module);
-      await mod.default({ engine: s.wasm, verifier: false });
+      let engineInput = s.wasm;
+      if (typeof s.wasm === "string") {
+        // Explicit same-origin fetch preserves credentials behind Basic Auth and avoids proxy MIME issues
+        const res = await fetch(s.wasm, { credentials: "same-origin" });
+        if (!res.ok) throw new Error(`Failed to load ironsmith WebAssembly engine (HTTP ${res.status}).`);
+        engineInput = await res.arrayBuffer();
+      }
+      await mod.default({ engine: engineInput, verifier: false });
       return mod;
-    })();
+    })().catch((err) => {
+      modPromise = null;
+      throw err;
+    });
   }
   return modPromise;
 }
@@ -123,10 +133,15 @@ export function shuffle(list, rand) {
  * asked through prompts of the same shape the engine uses (see pregame below). That way any deck can be played, as
  * it could before.
  */
+// Pool of recycled WasmGame instances that retain their compiled card registry across matches (0 ms re-registration)
+const warmPool = [];
+const MAX_WARM_POOL = 2;
+
 export class Engine {
-  constructor(mod) {
+  constructor(mod, existingGame = null, registeredNames = null) {
     this.mod = mod;
-    this.g = new mod.WasmGame();
+    this.g = existingGame || new mod.WasmGame();
+    this.registeredNames = registeredNames || new Set();
     this.ids = new IdMap();
     this.players = 0;
     this.pregame = null;
@@ -137,21 +152,70 @@ export class Engine {
     this.viewMs = 0; this.viewCalls = 0; this.respondMs = 0;
   }
 
-  static async create() { return new Engine(await loadIronsmith()); }
-
-  register(decks) {
-    const res = this.g.registerManabrewDeckSources(decks.map((d) => ({ name: d.name || "deck", cards: [...d.commanders, ...d.main] })));
-    return res || { loaded: 0, failed: [] };
+  static async create() {
+    const mod = await loadIronsmith();
+    if (warmPool.length > 0) {
+      const reused = warmPool.pop();
+      return new Engine(mod, reused.g, reused.registeredNames);
+    }
+    return new Engine(mod);
   }
 
-  /** register(), a few unique cards at a time, awaiting pause() between them. */
-  async registerInChunks(decks, pause, size = 6) {
+  /** Return this WasmGame to the warm pool so future matches skip recompiling already-known cards. */
+  recycle() {
+    if (!this.g) return;
+    if (warmPool.length < MAX_WARM_POOL && this.registeredNames.size > 0) {
+      try {
+        this.g.resetEmpty(["P1", "P2"], 40, 1);
+        warmPool.push({ g: this.g, registeredNames: this.registeredNames });
+        this.g = null;
+        return;
+      } catch { /* fall back to freeing */ }
+    }
+    this.free();
+  }
+
+  register(decks) {
+    const seen = new Set(), fresh = [];
+    for (const d of decks) {
+      for (const c of [...d.commanders, ...d.main]) {
+        if (!seen.has(c.name) && !this.registeredNames.has(c.name)) {
+          seen.add(c.name);
+          fresh.push(c);
+        }
+      }
+    }
+    if (fresh.length === 0) return { loaded: 0, failed: [] };
+    const res = this.g.registerManabrewDeckSources([{ name: "cards", cards: fresh }]);
+    const failedSet = new Set((res?.failed || []).map((f) => f?.name));
+    for (const c of fresh) if (!failedSet.has(c.name)) this.registeredNames.add(c.name);
+    return res || { loaded: fresh.length, failed: [] };
+  }
+
+  /** register(), a few unique uncompiled cards at a time, awaiting pause() between them. */
+  async registerInChunks(decks, pause, size = 10, onProgress = null) {
     const seen = new Set(), cards = [];
-    for (const d of decks) for (const c of [...d.commanders, ...d.main]) if (!seen.has(c.name)) { seen.add(c.name); cards.push(c); }
+    for (const d of decks) {
+      for (const c of [...d.commanders, ...d.main]) {
+        if (!seen.has(c.name) && !this.registeredNames.has(c.name)) {
+          seen.add(c.name);
+          cards.push(c);
+        }
+      }
+    }
     const failed = [];
+    if (cards.length === 0) {
+      if (onProgress) onProgress(1, 1);
+      return { loaded: 0, failed: [] };
+    }
+    if (onProgress) onProgress(0, cards.length);
     for (let k = 0; k < cards.length; k += size) {
-      const r = this.g.registerManabrewDeckSources([{ name: "cards", cards: cards.slice(k, k + size) }]);
+      const batch = cards.slice(k, k + size);
+      const r = this.g.registerManabrewDeckSources([{ name: "cards", cards: batch }]);
+      const batchFailed = new Set((r?.failed || []).map((f) => f?.name));
       if (r?.failed?.length) failed.push(...r.failed);
+      for (const c of batch) if (!batchFailed.has(c.name)) this.registeredNames.add(c.name);
+      if (onProgress) onProgress(Math.min(cards.length, k + size), cards.length);
       await pause();
     }
     return { loaded: cards.length - failed.length, failed };

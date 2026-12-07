@@ -305,7 +305,7 @@ async function poll() {
   } catch (e) {
     $("#turnmark").textContent = "Cannot load game: " + e.message;
   }
-  S.timer = setTimeout(poll, 900);
+  S.timer = setTimeout(poll, 250);
 }
 
 const seatOf = (i) => S.seats[i];
@@ -348,6 +348,14 @@ function onLive(j) {
   renderWaiting(S.pending);
   renderMine(j);
   timelineUI.liveTick();
+  if (!j.state) {
+    const hasMyDecision = S.pending.some((d) => d.seat === playingSeat(S.game));
+    if (lobby.status === "error" && lobby.error) {
+      setText($("#turnmark"), "Error: " + lobby.error);
+    } else if (lobby.compile_progress?.message && !hasMyDecision) {
+      setText($("#turnmark"), lobby.compile_progress.message);
+    }
+  }
   if (S.pendingReplay && S.timelineSize > 0) {
     const pr = S.pendingReplay; S.pendingReplay = false;
     if (pr === true) startReplay(0, true); else startReplay(pr.at, !!pr.play);
